@@ -1,7 +1,7 @@
 {
   "name": "momoria",
   "private": true,
-  "version": "1.0.0",
+  "version": "0.1.0-rc.1",
   "license": "AGPL-3.0-only",
   "description": "Momoria — Every Moment, Momo Remembers. 无限暖暖本地相册管理与拍摄参数查看工具",
   "packageManager": "pnpm@10.27.0",

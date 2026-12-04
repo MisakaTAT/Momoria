@@ -1,6 +1,6 @@
 [package]
 name = "Momoria"
-version = "1.0.0"
+version = "0.1.0-rc.1"
 description = "Momoria — Every Moment, Momo Remembers. 无限暖暖本地相册管理与拍摄参数查看工具"
 authors = ["Momoria"]
 license = "AGPL-3.0-only"
