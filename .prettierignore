@@ -1,0 +1,13 @@
+src-tauri/target/
+src-tauri/gen/
+src/types/app-bindings.ts
+target
+Cargo.lock
+dist/
+mock-game/
+node_modules/
+coverage/
+.pnpm-store/
+pnpm-lock.yaml
+package-lock.json
+yarn.lock
