@@ -13,6 +13,7 @@ import {
   Layers,
   Maximize2,
   Monitor,
+  QrCode,
   RefreshCw,
   RotateCcw,
   SlidersHorizontal,
@@ -43,6 +44,7 @@ export interface PhotoContextActions {
   isRecycleBin: boolean
   canSetAvatar: boolean
   onExport: (photo: PhotoItem, useBatch: boolean) => void
+  onSharePhoto: (photo: PhotoItem) => void
   onBackup: (photo: PhotoItem, useBatch: boolean) => void
   onRestore: (photo: PhotoItem, useBatch: boolean) => void
   onRecycle: (photo: PhotoItem, useBatch: boolean) => void
@@ -258,6 +260,13 @@ const PhotoTile: React.FC<PhotoTileProps> = React.memo(
             <Download className="h-3.5 w-3.5 text-[var(--ink-2)]" />
             <span>导出原图{countSuffix}</span>
           </ContextMenuItem>
+
+          {!photo.isVideo && (
+            <ContextMenuItem onSelect={() => contextActions.onSharePhoto(photo)}>
+              <QrCode className="h-3.5 w-3.5 text-[var(--ink-2)]" />
+              <span>扫码分享照片</span>
+            </ContextMenuItem>
+          )}
 
           {!useBatch && (
             <>

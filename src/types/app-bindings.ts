@@ -8,6 +8,11 @@ export const commands = {
 	scanWorkspace: (rootPath: string, uid: string | null) => __TAURI_INVOKE<ScanWorkspaceResult>("scan_workspace", { rootPath, uid }),
 	listAlbumPhotos: (directory: string, albumId: string, uid: string | null) => __TAURI_INVOKE<PhotoItem[]>("list_album_photos", { directory, albumId, uid }),
 	decryptPhoto: (filePath: string, uid: string | null, candidateUids: string[]) => __TAURI_INVOKE<PhotoDecryptionResult>("decrypt_photo", { filePath, uid, candidateUids }),
+	lanShareAddresses: () => __TAURI_INVOKE<string[]>("lan_share_addresses"),
+	startPhotoShare: (address: string, path: string) => __TAURI_INVOKE<LanShareInfo>("start_photo_share", { address, path }),
+	stopPhotoShare: () => __TAURI_INVOKE<null>("stop_photo_share"),
+	startMobileMomoria: (address: string, root: string, uid: string | null, names: { [key in string]: string }) => __TAURI_INVOKE<LanShareInfo>("start_mobile_momoria", { address, root, uid, names }),
+	stopMobileMomoria: () => __TAURI_INVOKE<null>("stop_mobile_momoria"),
 	exportPhotos: (paths: string[], destDir: string) => __TAURI_INVOKE<BatchOpResult>("export_photos", { paths, destDir }),
 	backupPhotos: (gameRoot: string, uid: string, paths: string[]) => __TAURI_INVOKE<BatchOpResult>("backup_photos", { gameRoot, uid, paths }),
 	restorePhotos: (gameRoot: string, uid: string, paths: string[]) => __TAURI_INVOKE<BatchOpResult>("restore_photos", { gameRoot, uid, paths }),
@@ -92,6 +97,12 @@ export type InteractionParams = {
 	mount: ObjectParams | null,
 	carrier: ObjectParams | null,
 	interactions: ObjectParams[],
+};
+
+export type LanShareInfo = {
+	url: string,
+	qrDataUrl: string,
+	title: string,
 };
 
 export type LocationInfo = {

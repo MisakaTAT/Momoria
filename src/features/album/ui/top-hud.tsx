@@ -10,6 +10,7 @@ import {
   Plus,
   RefreshCw,
   Search,
+  Smartphone,
   Square,
   X,
 } from 'lucide-react'
@@ -23,6 +24,8 @@ export type SortMode = 'newest' | 'oldest' | 'name' | 'size'
 
 interface TopHudProps {
   hasWorkspace: boolean
+  lanShareActive: boolean
+  onOpenLanShare: () => void
   albumName: string | null
   visibleCount: number
   totalCount: number
@@ -48,6 +51,8 @@ interface TopHudProps {
 
 export const TopHud: React.FC<TopHudProps> = ({
   hasWorkspace,
+  lanShareActive,
+  onOpenLanShare,
   albumName,
   visibleCount,
   totalCount,
@@ -166,6 +171,20 @@ export const TopHud: React.FC<TopHudProps> = ({
         }}
         className="flex min-w-0 items-center justify-end gap-1"
       >
+        {(hasWorkspace || lanShareActive) && (
+          <Tooltip content={lanShareActive ? '管理移动端 Momoria' : '移动端 Momoria'}>
+            <Button
+              type="button"
+              variant="ghost"
+              size="iconSm"
+              onClick={onOpenLanShare}
+              aria-label={lanShareActive ? '管理移动端 Momoria' : '移动端 Momoria'}
+              className={cn(lanShareActive && 'bg-[var(--accent-soft)] text-[var(--accent)]')}
+            >
+              <Smartphone aria-hidden="true" className="size-4" />
+            </Button>
+          </Tooltip>
+        )}
         {hasWorkspace && (
           <>
             <Select value={sortMode} onValueChange={(v) => onSortChange(v as SortMode)}>

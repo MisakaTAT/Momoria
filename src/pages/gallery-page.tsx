@@ -6,16 +6,29 @@ import { PhotoInspector } from '@/features/album/ui/photo-inspector'
 import { TopHud } from '@/features/album/ui/top-hud'
 import { Button } from '@/shared/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/shared/ui/dialog'
+import type { PhotoItem } from '@/types/app-bindings'
 
 interface GalleryPageProps {
   controller: AlbumWorkspaceController
+  lanShareActive: boolean
+  onOpenLanShare: () => void
+  onSharePhoto: (photo: PhotoItem) => void
   sidebarOpen: boolean
   onToggleSidebar: () => void
   onSetAsAvatar: (path: string) => void
   onCopyText: (text: string, label: string) => void
 }
 
-export function GalleryPage({ controller, sidebarOpen, onToggleSidebar, onSetAsAvatar, onCopyText }: GalleryPageProps) {
+export function GalleryPage({
+  controller,
+  lanShareActive,
+  onOpenLanShare,
+  onSharePhoto,
+  sidebarOpen,
+  onToggleSidebar,
+  onSetAsAvatar,
+  onCopyText,
+}: GalleryPageProps) {
   const {
     workspace,
     activeAlbum,
@@ -80,6 +93,7 @@ export function GalleryPage({ controller, sidebarOpen, onToggleSidebar, onSetAsA
       isRecycleBin,
       canSetAvatar: Boolean(workspace?.activeUid),
       onExport: (photo, useBatch) => void handleExport(useBatch ? checkedPhotos : [photo]),
+      onSharePhoto,
       onBackup: (photo, useBatch) => void handleBackup(useBatch ? checkedPhotos : [photo]),
       onRestore: (photo, useBatch) => void handleRestore(useBatch ? checkedPhotos : [photo]),
       onRecycle: (photo, useBatch) => void handleRecycle(useBatch ? checkedPhotos : [photo]),
@@ -97,6 +111,7 @@ export function GalleryPage({ controller, sidebarOpen, onToggleSidebar, onSetAsA
       workspace?.activeUid,
       checkedPhotos,
       handleExport,
+      onSharePhoto,
       handleBackup,
       handleRestore,
       handleRecycle,
@@ -117,6 +132,8 @@ export function GalleryPage({ controller, sidebarOpen, onToggleSidebar, onSetAsA
       <main className="@container relative flex min-w-0 flex-1 flex-col overflow-hidden">
         <TopHud
           hasWorkspace={!!workspace}
+          lanShareActive={lanShareActive}
+          onOpenLanShare={onOpenLanShare}
           albumName={activeAlbum?.name ?? null}
           visibleCount={visiblePhotos.length}
           totalCount={photosCount}

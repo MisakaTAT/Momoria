@@ -16,6 +16,11 @@ fn build_specta() -> Builder<tauri::Wry> {
             commands::album::scan_workspace,
             commands::album::list_album_photos,
             commands::codec::decrypt_photo,
+            commands::lan_share::lan_share_addresses,
+            commands::lan_share::start_photo_share,
+            commands::lan_share::stop_photo_share,
+            commands::lan_share::start_mobile_momoria,
+            commands::lan_share::stop_mobile_momoria,
             commands::file_ops::export_photos,
             commands::file_ops::backup_photos,
             commands::file_ops::restore_photos,
@@ -51,6 +56,7 @@ pub fn run() {
     let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
 
     builder
+        .manage(services::lan_share::ShareService::default())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .register_asynchronous_uri_scheme_protocol("thumb", |ctx, request, responder| {

@@ -6,22 +6,32 @@ import { useAlbumWorkspace } from '@/features/album/model/use-album-workspace'
 import { useUidProfiles } from '@/features/album/model/use-uid-profiles'
 import { AlbumSidebar } from '@/features/album/ui/album-sidebar'
 import { AvatarCropDialog } from '@/features/album/ui/avatar-crop-dialog'
+import { LanShareDialog, type LanShareRequest } from '@/features/album/ui/lan-share-dialog'
 import { PhotoLightbox } from '@/features/album/ui/photo-lightbox'
 import { SettingsDialog } from '@/features/album/ui/settings-dialog'
 import { GalleryPage } from '@/pages/gallery-page'
 import { GITHUB_REPO_URL } from '@/shared/lib/app-meta'
+import type { LanShareInfo, PhotoItem } from '@/types/app-bindings'
 
 export default function RootLayout() {
   const { theme, darkMode, setTheme, toggleDarkMode } = useTheme()
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [cropImagePath, setCropImagePath] = useState<string | null>(null)
+  const [photoRequest, setPhotoRequest] = useState<LanShareRequest | null>(null)
+  const [photoShare, setPhotoShare] = useState<LanShareInfo | null>(null)
+  const [mobileRequest, setMobileRequest] = useState<LanShareRequest | null>(null)
+  const [mobileShare, setMobileShare] = useState<LanShareInfo | null>(null)
 
   const controller = useAlbumWorkspace({
-    keyboardEnabled: !settingsOpen && !cropImagePath,
+    keyboardEnabled: !settingsOpen && !cropImagePath && !photoRequest && !mobileRequest,
   })
 
   const uidProfiles = useUidProfiles()
+
+  const handleSharePhoto = useCallback((photo: PhotoItem) => {
+    setPhotoRequest({ kind: 'photo', title: photo.name, path: photo.path })
+  }, [])
 
   const handleSetUidNickname = useCallback(
     (uid: string, nickname: string) => {
@@ -146,10 +156,39 @@ export default function RootLayout() {
 
       <GalleryPage
         controller={controller}
+        lanShareActive={mobileShare !== null}
+        onOpenLanShare={() =>
+          setMobileRequest({
+            kind: 'mobile',
+            title: workspace?.rootPath.split(/[\\/]/).filter(Boolean).pop() ?? '本地工作区',
+            root: workspace?.rootPath ?? '',
+            uid: workspace?.activeUid ?? null,
+            names: Object.fromEntries(
+              (workspace?.uids ?? []).map((uid) => [uid, uidProfiles.getProfile(uid).nickname ?? `UID ${uid}`])
+            ),
+          })
+        }
+        onSharePhoto={handleSharePhoto}
         sidebarOpen={sidebarOpen}
         onToggleSidebar={() => setSidebarOpen((prev) => !prev)}
         onSetAsAvatar={handleRequestSetUidAvatar}
         onCopyText={(t, l) => void handleCopyText(t, l)}
+      />
+
+      <LanShareDialog
+        request={photoRequest}
+        session={photoShare}
+        onShareChange={setPhotoShare}
+        onClose={() => setPhotoRequest(null)}
+        onCopyLink={(url) => void handleCopyText(url, '分享链接')}
+      />
+
+      <LanShareDialog
+        request={mobileRequest}
+        session={mobileShare}
+        onShareChange={setMobileShare}
+        onClose={() => setMobileRequest(null)}
+        onCopyLink={(url) => void handleCopyText(url, '访问链接')}
       />
 
       <AvatarCropDialog
