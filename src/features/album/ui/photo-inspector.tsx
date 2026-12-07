@@ -7,6 +7,7 @@ import {
   Download,
   ExternalLink,
   Maximize2,
+  QrCode,
   RotateCcw,
   Trash2,
   X,
@@ -50,6 +51,7 @@ interface PhotoInspectorProps {
   onClose: () => void
   onOpenLightbox: () => void
   onExportSingle: (photo: PhotoItem) => void
+  onShareSingle: (photo: PhotoItem) => void
   onBackupSingle: (photo: PhotoItem) => void
   onRestoreSingle: (photo: PhotoItem) => void
   onRecycleSingle: (photo: PhotoItem) => void
@@ -162,6 +164,7 @@ export const PhotoInspector: React.FC<PhotoInspectorProps> = ({
   onClose,
   onOpenLightbox,
   onExportSingle,
+  onShareSingle,
   onBackupSingle,
   onRestoreSingle,
   onRecycleSingle,
@@ -349,6 +352,11 @@ export const PhotoInspector: React.FC<PhotoInspectorProps> = ({
           <Tooltip content="导出原图">
             <Button variant="ghost" size="iconSm" onClick={() => onExportSingle(activePhoto)}>
               <Download className="h-3.5 w-3.5" />
+            </Button>
+          </Tooltip>
+          <Tooltip content="扫码传图到手机">
+            <Button variant="ghost" size="iconSm" onClick={() => onShareSingle(activePhoto)}>
+              <QrCode className="h-3.5 w-3.5" />
             </Button>
           </Tooltip>
           <Tooltip content="打开所在目录">

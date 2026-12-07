@@ -28,6 +28,13 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png",
 fast_image_resize = { version = "5", features = ["image"] }
 percent-encoding = "2"
 thiserror = "2"
+axum = "0.8"
+tower = { version = "0.5", features = ["util"] }
+tower-http = { version = "0.6", features = ["fs"] }
+tokio = { version = "1", features = ["net", "sync", "rt-multi-thread", "fs", "io-util"] }
+if-addrs = "0.13"
+getrandom = "0.3"
+zip = { version = "4", default-features = false }
 specta = { version = "2.0.0-rc.25", features = ["derive", "function"] }
 specta-typescript = "0.0.12"
 tauri-specta = { version = "2.0.0-rc.25", features = [

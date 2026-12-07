@@ -6,6 +6,7 @@ import { PhotoInspector } from '@/features/album/ui/photo-inspector'
 import { TopHud } from '@/features/album/ui/top-hud'
 import { Button } from '@/shared/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/shared/ui/dialog'
+import type { PhotoItem } from '@/types/app-bindings'
 
 interface GalleryPageProps {
   controller: AlbumWorkspaceController
@@ -13,9 +14,19 @@ interface GalleryPageProps {
   onToggleSidebar: () => void
   onSetAsAvatar: (path: string) => void
   onCopyText: (text: string, label: string) => void
+  onSharePhotos: (photos: PhotoItem[]) => void
+  onOpenMobilePortal: () => void
 }
 
-export function GalleryPage({ controller, sidebarOpen, onToggleSidebar, onSetAsAvatar, onCopyText }: GalleryPageProps) {
+export function GalleryPage({
+  controller,
+  sidebarOpen,
+  onToggleSidebar,
+  onSetAsAvatar,
+  onCopyText,
+  onSharePhotos,
+  onOpenMobilePortal,
+}: GalleryPageProps) {
   const {
     workspace,
     activeAlbum,
@@ -80,6 +91,7 @@ export function GalleryPage({ controller, sidebarOpen, onToggleSidebar, onSetAsA
       isRecycleBin,
       canSetAvatar: Boolean(workspace?.activeUid),
       onExport: (photo, useBatch) => void handleExport(useBatch ? checkedPhotos : [photo]),
+      onShareQr: (photo, useBatch) => onSharePhotos(useBatch ? checkedPhotos : [photo]),
       onBackup: (photo, useBatch) => void handleBackup(useBatch ? checkedPhotos : [photo]),
       onRestore: (photo, useBatch) => void handleRestore(useBatch ? checkedPhotos : [photo]),
       onRecycle: (photo, useBatch) => void handleRecycle(useBatch ? checkedPhotos : [photo]),
@@ -97,6 +109,7 @@ export function GalleryPage({ controller, sidebarOpen, onToggleSidebar, onSetAsA
       workspace?.activeUid,
       checkedPhotos,
       handleExport,
+      onSharePhotos,
       handleBackup,
       handleRestore,
       handleRecycle,
@@ -137,6 +150,7 @@ export function GalleryPage({ controller, sidebarOpen, onToggleSidebar, onSetAsA
           checkedCount={checkedIds.size}
           onToggleBatchMode={toggleBatchMode}
           onRefresh={() => void refreshCurrentWorkspace()}
+          onOpenMobilePortal={onOpenMobilePortal}
           onBackgroundClick={() => {
             if (selectedPhoto) setSelectedPhoto(null)
           }}
@@ -189,6 +203,7 @@ export function GalleryPage({ controller, sidebarOpen, onToggleSidebar, onSetAsA
               if (selectedPhoto) openLightboxAt(selectedPhoto)
             }}
             onExportSingle={(p) => void handleExport([p])}
+            onShareSingle={(p) => onSharePhotos([p])}
             onBackupSingle={(p) => void handleBackup([p])}
             onRestoreSingle={(p) => void handleRestore([p])}
             onRecycleSingle={(p) => void handleRecycle([p])}
@@ -210,6 +225,7 @@ export function GalleryPage({ controller, sidebarOpen, onToggleSidebar, onSetAsA
           onClearSelection={clearSelection}
           onExitBatch={exitBatchMode}
           onExport={() => void handleExport(checkedPhotos)}
+          onShareQr={() => onSharePhotos(checkedPhotos)}
           onBackup={() => void handleBackup(checkedPhotos)}
           onRestore={() => void handleRestore(checkedPhotos)}
           onRecycle={() => void handleRecycle(checkedPhotos)}

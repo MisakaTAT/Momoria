@@ -1,4 +1,4 @@
-import { useCallback, useState, type MouseEvent } from 'react'
+import { useCallback, useEffect, useMemo, useState, type MouseEvent } from 'react'
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { toast } from 'sonner'
 import { runThemeTransition, useTheme } from '@/app/theme'
@@ -8,20 +8,62 @@ import { AlbumSidebar } from '@/features/album/ui/album-sidebar'
 import { AvatarCropDialog } from '@/features/album/ui/avatar-crop-dialog'
 import { PhotoLightbox } from '@/features/album/ui/photo-lightbox'
 import { SettingsDialog } from '@/features/album/ui/settings-dialog'
+import { useLanShare } from '@/features/lan-share/model/use-lan-share'
+import { LanShareDialog } from '@/features/lan-share/ui/lan-share-dialog'
 import { GalleryPage } from '@/pages/gallery-page'
 import { GITHUB_REPO_URL } from '@/shared/lib/app-meta'
+import type { PhotoItem, UidNicknameEntry } from '@/types/app-bindings'
 
 export default function RootLayout() {
   const { theme, darkMode, setTheme, toggleDarkMode } = useTheme()
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [cropImagePath, setCropImagePath] = useState<string | null>(null)
+  const [lanDialogOpen, setLanDialogOpen] = useState(false)
 
   const controller = useAlbumWorkspace({
-    keyboardEnabled: !settingsOpen && !cropImagePath,
+    keyboardEnabled: !settingsOpen && !cropImagePath && !lanDialogOpen,
   })
 
   const uidProfiles = useUidProfiles()
+
+  const uidNicknames = useMemo<UidNicknameEntry[]>(() => {
+    const uids = controller.workspace?.uids ?? []
+    return uids.map((uid) => ({
+      uid,
+      nickname: uidProfiles.getProfile(uid).nickname,
+    }))
+  }, [controller.workspace?.uids, uidProfiles])
+
+  const lanShare = useLanShare({
+    workspace: controller.workspace,
+    uidNicknames,
+  })
+
+  useEffect(() => {
+    setLanDialogOpen(lanShare.open)
+  }, [lanShare.open])
+
+  const handleLanOpenChange = useCallback(
+    (nextOpen: boolean) => {
+      setLanDialogOpen(nextOpen)
+      lanShare.setOpen(nextOpen)
+    },
+    [lanShare]
+  )
+
+  const handleSharePhotos = useCallback(
+    (photos: PhotoItem[]) => {
+      setLanDialogOpen(true)
+      void lanShare.sharePhotos(photos, controller.activeAlbumId, controller.workspace?.activeUid ?? null)
+    },
+    [lanShare, controller.activeAlbumId, controller.workspace?.activeUid]
+  )
+
+  const handleOpenMobilePortal = useCallback(() => {
+    setLanDialogOpen(true)
+    void lanShare.openAlbumPortal()
+  }, [lanShare])
 
   const handleSetUidNickname = useCallback(
     (uid: string, nickname: string) => {
@@ -150,6 +192,22 @@ export default function RootLayout() {
         onToggleSidebar={() => setSidebarOpen((prev) => !prev)}
         onSetAsAvatar={handleRequestSetUidAvatar}
         onCopyText={(t, l) => void handleCopyText(t, l)}
+        onSharePhotos={handleSharePhotos}
+        onOpenMobilePortal={handleOpenMobilePortal}
+      />
+
+      <LanShareDialog
+        open={lanShare.open}
+        onOpenChange={handleLanOpenChange}
+        loading={lanShare.loading}
+        rotating={lanShare.rotating}
+        serverInfo={lanShare.serverInfo}
+        selectedIp={lanShare.selectedIp}
+        mode={lanShare.mode}
+        shareUrl={lanShare.shareUrl}
+        onSelectIp={lanShare.handleSelectIp}
+        onRefresh={() => void lanShare.refreshServerInfo()}
+        onRotateToken={() => void lanShare.handleRotateToken()}
       />
 
       <AvatarCropDialog

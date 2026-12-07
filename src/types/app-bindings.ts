@@ -18,6 +18,10 @@ export const commands = {
 	setDesktopWallpaper: (path: string) => __TAURI_INVOKE<null>("set_desktop_wallpaper", { path }),
 	getThumbnailCacheStats: () => __TAURI_INVOKE<ThumbnailCacheStats>("get_thumbnail_cache_stats"),
 	clearThumbnailCache: () => __TAURI_INVOKE<ClearThumbnailCacheResult>("clear_thumbnail_cache"),
+	getLanServerInfo: () => __TAURI_INVOKE<LanServerInfo>("get_lan_server_info"),
+	syncLanWorkspace: (rootPath: string | null, activeUid: string | null, uidNicknames: UidNicknameEntry[]) => __TAURI_INVOKE<void>("sync_lan_workspace", { rootPath, activeUid, uidNicknames }),
+	createLanShare: (items: LanShareItemInput[], albumId: string | null, uid: string | null) => __TAURI_INVOKE<CreateLanShareResult>("create_lan_share", { items, albumId, uid }),
+	rotateLanToken: () => __TAURI_INVOKE<LanServerInfo>("rotate_lan_token"),
 };
 
 /* Types */
@@ -52,6 +56,13 @@ export type ClothItem = {
 	clothType: number,
 	state: number,
 	outfitFeature: number,
+};
+
+export type CreateLanShareResult = {
+	shareId: string,
+	photoCount: number,
+	totalBytes: number | null,
+	server: LanServerInfo,
 };
 
 export type DressingParams = {
@@ -92,6 +103,36 @@ export type InteractionParams = {
 	mount: ObjectParams | null,
 	carrier: ObjectParams | null,
 	interactions: ObjectParams[],
+};
+
+export type LanInterfaceInfo = {
+	name: string,
+	ip: string,
+	recommended: boolean,
+};
+
+export type LanServerInfo = {
+	running: boolean,
+	port: number,
+	token: string,
+	hostName: string,
+	interfaces: LanInterfaceInfo[],
+	defaultIp: string | null,
+	error: string | null,
+};
+
+export type LanShareItemInput = {
+	path: string,
+	thumbnailPath: string | null,
+	name: string,
+	albumId: string,
+	uid: string | null,
+	size: number | null,
+	modifiedMs: number | null,
+	ext: string,
+	isVideo: boolean,
+	width: number,
+	height: number,
 };
 
 export type LocationInfo = {
@@ -241,6 +282,11 @@ export type ThumbnailCacheStats = {
 	exists: boolean,
 	fileCount: number,
 	totalBytes: number | null,
+};
+
+export type UidNicknameEntry = {
+	uid: string,
+	nickname: string | null,
 };
 
 export type Vec3 = {

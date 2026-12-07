@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react'
-import { Archive, CheckCheck, Download, RotateCcw, Trash2, X } from 'lucide-react'
+import { Archive, CheckCheck, Download, QrCode, RotateCcw, Trash2, X } from 'lucide-react'
 import { cn } from '@/shared/lib/utils'
 import { Button } from '@/shared/ui/button'
 
@@ -14,6 +14,7 @@ interface BatchDockProps {
   onClearSelection: () => void
   onExitBatch: () => void
   onExport: () => void
+  onShareQr: () => void
   onBackup: () => void
   onRestore: () => void
   onRecycle: () => void
@@ -32,6 +33,7 @@ export const BatchDock: React.FC<BatchDockProps> = ({
   onClearSelection,
   onExitBatch,
   onExport,
+  onShareQr,
   onBackup,
   onRestore,
   onRecycle,
@@ -102,6 +104,10 @@ export const BatchDock: React.FC<BatchDockProps> = ({
           <Button size="sm" variant="primary" disabled={!hasSelection} onClick={onExport}>
             <Download className="h-3.5 w-3.5" />
             导出原图
+          </Button>
+          <Button size="sm" variant="secondary" disabled={!hasSelection} onClick={onShareQr}>
+            <QrCode className="h-3.5 w-3.5" />
+            扫码传图
           </Button>
 
           {isRecycleBin ? (

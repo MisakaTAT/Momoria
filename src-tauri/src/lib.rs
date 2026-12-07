@@ -26,6 +26,10 @@ fn build_specta() -> Builder<tauri::Wry> {
             commands::file_ops::set_desktop_wallpaper,
             commands::file_ops::get_thumbnail_cache_stats,
             commands::file_ops::clear_thumbnail_cache,
+            commands::lan::get_lan_server_info,
+            commands::lan::sync_lan_workspace,
+            commands::lan::create_lan_share,
+            commands::lan::rotate_lan_token,
         ])
 }
 
@@ -53,6 +57,13 @@ pub fn run() {
     builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .setup(|app| {
+            let cache_root = app.path().app_cache_dir().ok();
+            let lan_hub = services::lan::state::LanHub::new(cache_root);
+            app.manage(lan_hub.clone());
+            services::lan::spawn_lan_server(lan_hub, app.handle().clone());
+            Ok(())
+        })
         .register_asynchronous_uri_scheme_protocol("thumb", |ctx, request, responder| {
             let uri_path = request.uri().path().to_string();
             let cache_root = ctx.app_handle().path().app_cache_dir().ok();
