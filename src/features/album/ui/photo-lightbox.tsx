@@ -40,7 +40,7 @@ export const PhotoLightbox: React.FC<PhotoLightboxProps> = ({ open, photos, inde
         const src = toAssetUrl(photo.path)
         const subHtml = `<div style="font-size:12px;font-weight:500;color:#f2f1ed">${escapeHtml(
           photo.name
-        )}</div><div style="font-size:11px;color:#9fa4b2;font-family:monospace;margin-top:2px">${formatTimestamp(
+        )}</div><div style="font-size:11px;color:#9fa4b2;font-variant-numeric:tabular-nums;margin-top:2px">${formatTimestamp(
           photo.modifiedMs
         )} · ${formatFileSize(photo.size)}</div>`
 
