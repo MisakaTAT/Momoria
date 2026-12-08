@@ -73,7 +73,7 @@ describe('WelcomeScreen', () => {
   it('shows a quiet loading state during startup initialization without flashing action buttons', async () => {
     await renderWelcome({ initializing: true })
 
-    expect(container.textContent).toContain('正在检测相册目录…')
+    expect(container.textContent).toContain('正在扫描目录…')
     expect(container.textContent).not.toContain('自动检测游戏目录')
     expect(container.textContent).not.toContain('选择文件夹')
   })
@@ -134,12 +134,12 @@ describe('WelcomeScreen', () => {
         payload: { type: 'enter', paths: ['/tmp/X6Game'], position: { x: 100, y: 100 } },
       })
     })
-    expect(container.textContent).toContain('松开以打开目录')
+    expect(container.textContent).toContain('松开打开目录')
 
     await act(async () => {
       capturedDragHandler?.({ payload: { type: 'leave' } })
     })
-    expect(container.textContent).not.toContain('松开以打开目录')
+    expect(container.textContent).not.toContain('松开打开目录')
 
     await act(async () => {
       capturedDragHandler?.({
@@ -149,7 +149,7 @@ describe('WelcomeScreen', () => {
         payload: { type: 'drop', paths: ['/tmp/X6Game', '/tmp/Other'], position: { x: 100, y: 100 } },
       })
     })
-    expect(container.textContent).not.toContain('松开以打开目录')
+    expect(container.textContent).not.toContain('松开打开目录')
     expect(props.onDropPath).toHaveBeenCalledWith('/tmp/X6Game')
 
     await act(async () => {

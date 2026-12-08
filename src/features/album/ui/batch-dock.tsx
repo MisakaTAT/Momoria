@@ -10,6 +10,7 @@ interface BatchDockProps {
   canBackup: boolean
   isBackupAlbum: boolean
   isRecycleBin: boolean
+  canShareQr: boolean
   onSelectAll: () => void
   onClearSelection: () => void
   onExitBatch: () => void
@@ -29,6 +30,7 @@ export const BatchDock: React.FC<BatchDockProps> = ({
   canBackup,
   isBackupAlbum,
   isRecycleBin,
+  canShareQr,
   onSelectAll,
   onClearSelection,
   onExitBatch,
@@ -105,10 +107,12 @@ export const BatchDock: React.FC<BatchDockProps> = ({
             <Download className="h-3.5 w-3.5" />
             导出原图
           </Button>
-          <Button size="sm" variant="secondary" disabled={!hasSelection} onClick={onShareQr}>
-            <QrCode className="h-3.5 w-3.5" />
-            扫码传图
-          </Button>
+          {canShareQr && (
+            <Button size="sm" variant="secondary" disabled={!hasSelection} onClick={onShareQr}>
+              <QrCode className="h-3.5 w-3.5" />
+              扫码传图
+            </Button>
+          )}
 
           {isRecycleBin ? (
             <>

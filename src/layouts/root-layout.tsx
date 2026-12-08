@@ -7,7 +7,7 @@ import { useUidProfiles } from '@/features/album/model/use-uid-profiles'
 import { AlbumSidebar } from '@/features/album/ui/album-sidebar'
 import { AvatarCropDialog } from '@/features/album/ui/avatar-crop-dialog'
 import { PhotoLightbox } from '@/features/album/ui/photo-lightbox'
-import { SettingsDialog } from '@/features/album/ui/settings-dialog'
+import { SettingsDialog, type SettingsTab } from '@/features/album/ui/settings-dialog'
 import { WelcomeScreen } from '@/features/album/ui/welcome-screen'
 import { useLanShare } from '@/features/lan-share/model/use-lan-share'
 import { LanShareDialog } from '@/features/lan-share/ui/lan-share-dialog'
@@ -18,6 +18,7 @@ import type { PhotoItem, UidNicknameEntry } from '@/types/app-bindings'
 export default function RootLayout() {
   const { theme, darkMode, setTheme, toggleDarkMode } = useTheme()
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>('general')
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [cropImagePath, setCropImagePath] = useState<string | null>(null)
   const [lanDialogOpen, setLanDialogOpen] = useState(false)
@@ -55,15 +56,23 @@ export default function RootLayout() {
 
   const handleSharePhotos = useCallback(
     (photos: PhotoItem[]) => {
+      if (!lanShare.enabled) return
       setLanDialogOpen(true)
       void lanShare.sharePhotos(photos, controller.activeAlbumId, controller.workspace?.activeUid ?? null)
     },
     [lanShare, controller.activeAlbumId, controller.workspace?.activeUid]
   )
 
-  const handleOpenMobilePortal = useCallback(() => {
-    setLanDialogOpen(true)
-    void lanShare.openAlbumPortal()
+  const handleOpenSettings = useCallback((tab: SettingsTab = 'general') => {
+    setSettingsTab(tab)
+    setSettingsOpen(true)
+  }, [])
+
+  const handleOpenLanSettings = useCallback(() => {
+    setLanDialogOpen(false)
+    lanShare.setOpen(false)
+    setSettingsTab('lan')
+    setSettingsOpen(true)
   }, [lanShare])
 
   const handleSetUidNickname = useCallback(
@@ -184,7 +193,7 @@ export default function RootLayout() {
             }}
             onRevealDirectory={handleReveal}
             settingsOpen={settingsOpen}
-            onOpenSettings={() => setSettingsOpen(true)}
+            onOpenSettings={() => handleOpenSettings('general')}
             onOpenGithub={handleOpenGithub}
           />
 
@@ -194,22 +203,18 @@ export default function RootLayout() {
             onToggleSidebar={() => setSidebarOpen((prev) => !prev)}
             onSetAsAvatar={handleRequestSetUidAvatar}
             onCopyText={(t, l) => void handleCopyText(t, l)}
+            lanEnabled={lanShare.enabled}
             onSharePhotos={handleSharePhotos}
-            onOpenMobilePortal={handleOpenMobilePortal}
           />
 
           <LanShareDialog
             open={lanShare.open}
             onOpenChange={handleLanOpenChange}
             loading={lanShare.loading}
-            rotating={lanShare.rotating}
-            serverInfo={lanShare.serverInfo}
-            selectedIp={lanShare.selectedIp}
-            mode={lanShare.mode}
+            shareState={lanShare.shareState}
             shareUrl={lanShare.shareUrl}
-            onSelectIp={lanShare.handleSelectIp}
-            onRefresh={() => void lanShare.refreshServerInfo()}
-            onRotateToken={() => void lanShare.handleRotateToken()}
+            errorMessage={lanShare.serverInfo?.error ?? (lanShare.pinnedNicMissing ? '服务接口未连接' : null)}
+            onOpenLanSettings={handleOpenLanSettings}
           />
 
           <AvatarCropDialog
@@ -238,7 +243,7 @@ export default function RootLayout() {
           darkMode={darkMode}
           settingsOpen={settingsOpen}
           onToggleDark={handleToggleDark}
-          onOpenSettings={() => setSettingsOpen(true)}
+          onOpenSettings={() => handleOpenSettings('general')}
           onOpenGithub={handleOpenGithub}
           onAutoDiscover={() => {
             void runAutoDiscover()
@@ -254,6 +259,7 @@ export default function RootLayout() {
 
       <SettingsDialog
         open={settingsOpen}
+        initialTab={settingsTab}
         onOpenChange={setSettingsOpen}
         theme={theme}
         onThemeChange={setTheme}
@@ -266,6 +272,7 @@ export default function RootLayout() {
         chainDeleteLowQuality={controller.chainDeleteLowQuality}
         onChainDeleteLowQualityChange={controller.setChainDeleteLowQuality}
         onResetPreferences={handleResetPreferences}
+        lan={lanShare}
       />
     </div>
   )

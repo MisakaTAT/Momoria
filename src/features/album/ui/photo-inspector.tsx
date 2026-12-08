@@ -46,6 +46,7 @@ interface PhotoInspectorProps {
   canBackup: boolean
   isBackupAlbum: boolean
   isRecycleBin: boolean
+  canShareQr: boolean
   onPrev: () => void
   onNext: () => void
   onClose: () => void
@@ -159,6 +160,7 @@ export const PhotoInspector: React.FC<PhotoInspectorProps> = ({
   canBackup,
   isBackupAlbum,
   isRecycleBin,
+  canShareQr,
   onPrev,
   onNext,
   onClose,
@@ -354,11 +356,13 @@ export const PhotoInspector: React.FC<PhotoInspectorProps> = ({
               <Download className="h-3.5 w-3.5" />
             </Button>
           </Tooltip>
-          <Tooltip content="扫码传图到手机">
-            <Button variant="ghost" size="iconSm" onClick={() => onShareSingle(activePhoto)}>
-              <QrCode className="h-3.5 w-3.5" />
-            </Button>
-          </Tooltip>
+          {canShareQr && (
+            <Tooltip content="扫码传图到手机">
+              <Button variant="ghost" size="iconSm" onClick={() => onShareSingle(activePhoto)}>
+                <QrCode className="h-3.5 w-3.5" />
+              </Button>
+            </Tooltip>
+          )}
           <Tooltip content="打开所在目录">
             <Button variant="ghost" size="iconSm" onClick={() => onReveal(activePhoto.path)}>
               <ExternalLink className="h-3.5 w-3.5" />

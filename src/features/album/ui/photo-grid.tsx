@@ -40,6 +40,7 @@ export interface PhotoContextActions {
   isBackupAlbum: boolean
   isRecycleBin: boolean
   canSetAvatar: boolean
+  canShareQr: boolean
   onExport: (photo: PhotoItem, useBatch: boolean) => void
   onShareQr: (photo: PhotoItem, useBatch: boolean) => void
   onBackup: (photo: PhotoItem, useBatch: boolean) => void
@@ -254,10 +255,12 @@ const PhotoTile: React.FC<PhotoTileProps> = React.memo(
             <Download className="h-3.5 w-3.5 text-[var(--ink-2)]" />
             <span>导出原图{countSuffix}</span>
           </ContextMenuItem>
-          <ContextMenuItem onSelect={() => contextActions.onShareQr(photo, useBatch)}>
-            <QrCode className="h-3.5 w-3.5 text-[var(--accent)]" />
-            <span>扫码传图{countSuffix}</span>
-          </ContextMenuItem>
+          {contextActions.canShareQr && (
+            <ContextMenuItem onSelect={() => contextActions.onShareQr(photo, useBatch)}>
+              <QrCode className="h-3.5 w-3.5 text-[var(--accent)]" />
+              <span>扫码传图{countSuffix}</span>
+            </ContextMenuItem>
+          )}
 
           {!useBatch && (
             <>

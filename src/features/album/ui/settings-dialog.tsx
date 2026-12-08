@@ -20,6 +20,7 @@ import {
   Sun,
   Tag,
   Trash2,
+  Wifi,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { runThemeTransition, type ThemePreference } from '@/app/theme'
@@ -28,6 +29,8 @@ import type { GalleryLayout } from '@/features/album/ui/photo-grid'
 import { useAppUpdate } from '@/features/album/model/use-app-update'
 import { clearHistogramCache } from '@/features/album/model/histogram-cache'
 import type { SortMode } from '@/features/album/ui/top-hud'
+import type { LanShareController } from '@/features/lan-share/model/use-lan-share'
+import { LanSettingsPanel } from '@/features/lan-share/ui/lan-settings-panel'
 import { GITHUB_REPO_URL } from '@/shared/lib/app-meta'
 import { formatFileSize } from '@/shared/lib/nikki-dict'
 import { cn } from '@/shared/lib/utils'
@@ -36,7 +39,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/shared/
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/shared/ui/select'
 import type { ThumbnailCacheStats } from '@/types/app-bindings'
 
-type SettingsTab = 'general' | 'cache' | 'update' | 'about'
+export type SettingsTab = 'general' | 'lan' | 'cache' | 'update' | 'about'
 
 const SETTINGS_TABS: ReadonlyArray<{
   id: SettingsTab
@@ -44,6 +47,7 @@ const SETTINGS_TABS: ReadonlyArray<{
   icon: React.ComponentType<{ className?: string }>
 }> = [
   { id: 'general', label: '通用', icon: SlidersHorizontal },
+  { id: 'lan', label: '局域网', icon: Wifi },
   { id: 'cache', label: '缓存', icon: HardDrive },
   { id: 'update', label: '更新', icon: RefreshCw },
   { id: 'about', label: '关于', icon: Info },
@@ -186,6 +190,7 @@ const ThemeMiniPreview: React.FC<{ variant: ThemePreference }> = ({ variant }) =
 
 interface SettingsDialogProps {
   open: boolean
+  initialTab?: SettingsTab
   onOpenChange: (open: boolean) => void
   theme: ThemePreference
   onThemeChange: (theme: ThemePreference) => void
@@ -198,10 +203,12 @@ interface SettingsDialogProps {
   chainDeleteLowQuality: boolean
   onChainDeleteLowQualityChange: (enabled: boolean) => void
   onResetPreferences: () => void
+  lan?: LanShareController
 }
 
 export const SettingsDialog: React.FC<SettingsDialogProps> = ({
   open,
+  initialTab,
   onOpenChange,
   theme,
   onThemeChange,
@@ -214,9 +221,16 @@ export const SettingsDialog: React.FC<SettingsDialogProps> = ({
   chainDeleteLowQuality,
   onChainDeleteLowQualityChange,
   onResetPreferences,
+  lan,
 }) => {
   const update = useAppUpdate()
-  const [tab, setTab] = useState<SettingsTab>('general')
+  const [tab, setTab] = useState<SettingsTab>(initialTab ?? 'general')
+
+  useEffect(() => {
+    if (open && initialTab) {
+      setTab(initialTab)
+    }
+  }, [open, initialTab])
   const [appMeta, setAppMeta] = useState<{ name: string; version: string }>({
     name: 'Momoria',
     version: '—',
@@ -254,6 +268,12 @@ export const SettingsDialog: React.FC<SettingsDialogProps> = ({
     if (!open || tab !== 'cache') return
     void loadCacheStats()
   }, [open, tab, loadCacheStats])
+
+  const refreshLanInfo = lan?.refreshServerInfo
+  useEffect(() => {
+    if (!open || tab !== 'lan' || !refreshLanInfo) return
+    void refreshLanInfo()
+  }, [open, tab, refreshLanInfo])
 
   const handleClearCache = async () => {
     setCacheClearing(true)
@@ -561,6 +581,8 @@ export const SettingsDialog: React.FC<SettingsDialogProps> = ({
                   </div>
                 </section>
               </div>
+            ) : tab === 'lan' && lan ? (
+              <LanSettingsPanel lan={lan} />
             ) : tab === 'cache' ? (
               <div className="space-y-6">
                 {/* Storage Usage */}

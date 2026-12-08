@@ -8,7 +8,6 @@ import {
   PanelLeft,
   PanelRight,
   Plus,
-  QrCode,
   RefreshCw,
   Search,
   Square,
@@ -43,7 +42,6 @@ interface TopHudProps {
   checkedCount: number
   onToggleBatchMode: () => void
   onRefresh: () => void
-  onOpenMobilePortal: () => void
   onBackgroundClick?: () => void
 }
 
@@ -68,7 +66,6 @@ export const TopHud: React.FC<TopHudProps> = ({
   checkedCount,
   onToggleBatchMode,
   onRefresh,
-  onOpenMobilePortal,
   onBackgroundClick,
 }) => {
   const searchInputRef = useRef<HTMLInputElement | null>(null)
@@ -229,12 +226,6 @@ export const TopHud: React.FC<TopHudProps> = ({
         </button>
 
         <div className="mx-0.5 h-3.5 w-px bg-[var(--border-line)]" />
-
-        <Tooltip content="手机扫码访问相册">
-          <Button variant="ghost" size="iconSm" onClick={onOpenMobilePortal}>
-            <QrCode className="h-3.5 w-3.5" />
-          </Button>
-        </Tooltip>
 
         <Tooltip content="刷新相册">
           <Button variant="ghost" size="iconSm" onClick={onRefresh} disabled={scanning}>

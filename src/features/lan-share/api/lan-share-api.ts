@@ -41,6 +41,14 @@ export async function getLanServerInfo(): Promise<LanServerInfo> {
   return commands.getLanServerInfo()
 }
 
+export async function startLanServer(): Promise<LanServerInfo> {
+  return commands.startLanServer()
+}
+
+export async function stopLanServer(): Promise<LanServerInfo> {
+  return commands.stopLanServer()
+}
+
 export async function syncLanWorkspace(
   rootPath: string | null,
   activeUid: string | null,

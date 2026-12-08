@@ -209,9 +209,17 @@ impl LanHub {
         guard.error = None;
     }
 
+    pub fn mark_stopped(&self) {
+        let mut guard = self.inner.write().unwrap_or_else(|e| e.into_inner());
+        guard.running = false;
+        guard.port = 0;
+        guard.error = None;
+    }
+
     pub fn mark_failed(&self, error: String) {
         let mut guard = self.inner.write().unwrap_or_else(|e| e.into_inner());
         guard.running = false;
+        guard.port = 0;
         guard.error = Some(error);
     }
 

@@ -14,8 +14,8 @@ interface GalleryPageProps {
   onToggleSidebar: () => void
   onSetAsAvatar: (path: string) => void
   onCopyText: (text: string, label: string) => void
+  lanEnabled: boolean
   onSharePhotos: (photos: PhotoItem[]) => void
-  onOpenMobilePortal: () => void
 }
 
 export function GalleryPage({
@@ -24,8 +24,8 @@ export function GalleryPage({
   onToggleSidebar,
   onSetAsAvatar,
   onCopyText,
+  lanEnabled,
   onSharePhotos,
-  onOpenMobilePortal,
 }: GalleryPageProps) {
   const {
     workspace,
@@ -88,6 +88,7 @@ export function GalleryPage({
       isBackupAlbum,
       isRecycleBin,
       canSetAvatar: Boolean(workspace?.activeUid),
+      canShareQr: lanEnabled,
       onExport: (photo, useBatch) => void handleExport(useBatch ? checkedPhotos : [photo]),
       onShareQr: (photo, useBatch) => onSharePhotos(useBatch ? checkedPhotos : [photo]),
       onBackup: (photo, useBatch) => void handleBackup(useBatch ? checkedPhotos : [photo]),
@@ -105,6 +106,7 @@ export function GalleryPage({
       isBackupAlbum,
       isRecycleBin,
       workspace?.activeUid,
+      lanEnabled,
       checkedPhotos,
       handleExport,
       onSharePhotos,
@@ -147,7 +149,6 @@ export function GalleryPage({
           checkedCount={checkedIds.size}
           onToggleBatchMode={toggleBatchMode}
           onRefresh={() => void refreshCurrentWorkspace()}
-          onOpenMobilePortal={onOpenMobilePortal}
           onBackgroundClick={() => {
             if (selectedPhoto) setSelectedPhoto(null)
           }}
@@ -182,6 +183,7 @@ export function GalleryPage({
             canBackup={canBackupCurrent}
             isBackupAlbum={isBackupAlbum}
             isRecycleBin={isRecycleBin}
+            canShareQr={lanEnabled}
             onPrev={() => {
               if (selectedIndex > 0) {
                 setSelectedPhoto(visiblePhotos[selectedIndex - 1])
@@ -215,6 +217,7 @@ export function GalleryPage({
           canBackup={canBackupCurrent}
           isBackupAlbum={isBackupAlbum}
           isRecycleBin={isRecycleBin}
+          canShareQr={lanEnabled}
           onSelectAll={selectAllVisible}
           onClearSelection={clearSelection}
           onExitBatch={exitBatchMode}

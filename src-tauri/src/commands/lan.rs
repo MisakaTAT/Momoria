@@ -1,11 +1,31 @@
 use crate::dto::lan::{CreateLanShareResult, LanServerInfo, LanShareItemInput, UidNicknameEntry};
+use crate::services::lan::LanServerManager;
 use crate::services::lan::state::LanHub;
-use tauri::State;
+use tauri::{AppHandle, State};
 
 #[tauri::command]
 #[specta::specta]
 pub fn get_lan_server_info(hub: State<'_, LanHub>) -> LanServerInfo {
     hub.server_info()
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn start_lan_server(
+    app: AppHandle,
+    hub: State<'_, LanHub>,
+    manager: State<'_, LanServerManager>,
+) -> Result<LanServerInfo, String> {
+    manager.start(&hub, Some(app)).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn stop_lan_server(
+    hub: State<'_, LanHub>,
+    manager: State<'_, LanServerManager>,
+) -> Result<LanServerInfo, String> {
+    Ok(manager.stop(&hub).await)
 }
 
 #[tauri::command]

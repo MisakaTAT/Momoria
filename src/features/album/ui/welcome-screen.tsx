@@ -150,7 +150,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
           {initializing ? (
             <div className="flex items-center gap-2 pt-2 text-xs text-[var(--ink-3)]">
               <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--accent)]" />
-              <span>正在检测相册目录…</span>
+              <span>正在扫描目录…</span>
             </div>
           ) : (
             <>
@@ -164,9 +164,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                   选择文件夹
                 </Button>
               </div>
-              <p className="mt-3.5 text-[11.5px] text-[var(--ink-3)]">
-                支持拖入《无限暖暖》游戏目录或任意本地照片文件夹
-              </p>
+              <p className="mt-3.5 text-[11.5px] text-[var(--ink-3)]">可直接拖入游戏目录或本地文件夹</p>
             </>
           )}
         </div>
@@ -182,8 +180,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
             <span className="flex h-12 w-12 items-center justify-center rounded-[12px] bg-[var(--accent-soft)] text-[var(--accent)] ring-1 ring-[var(--accent)]/25">
               <FolderOpen className="h-5 w-5" />
             </span>
-            <p className="text-sm font-medium text-[var(--ink-1)]">松开以打开目录</p>
-            <p className="text-xs text-[var(--ink-3)]">自动识别游戏相册或本地照片文件夹</p>
+            <p className="text-sm font-medium text-[var(--ink-1)]">松开打开目录</p>
           </div>
         </div>
       )}
