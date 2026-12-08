@@ -680,22 +680,21 @@ export const SettingsDialog: React.FC<SettingsDialogProps> = ({
                 </div>
               </section>
             ) : (
-              <div className="flex h-full flex-col justify-between gap-6">
-                <div className="space-y-6">
+              <div className="flex h-full flex-col justify-between gap-5">
+                <div className="space-y-5">
                   {/* Centered Native About Header */}
-                  <div className="flex flex-col items-center pt-3 pb-1 text-center">
+                  <div className="flex flex-col items-center pt-4 text-center">
                     <img
                       src="/logo.png"
                       alt={appMeta.name}
                       draggable={false}
                       className="h-[84px] w-[84px] rounded-[20px] bg-white object-cover shadow-[0_6px_20px_-6px_rgba(30,29,27,0.16)] ring-1 ring-black/[0.06] dark:shadow-[0_10px_28px_-6px_rgba(0,0,0,0.55)] dark:ring-white/10"
                     />
-                    <h2 className="mt-4 text-[21px] font-semibold tracking-tight text-[var(--ink-1)]">
+                    <h2 className="mt-3.5 text-[21px] font-semibold tracking-tight text-[var(--ink-1)]">
                       {appMeta.name}
                     </h2>
                     <div className="mt-0.5 font-mono text-xs text-[var(--ink-3)]">v{appMeta.version}</div>
-                    <p className="mt-3 text-xs tracking-wide text-[var(--ink-3)]">Every Moment, Momo Remembers.</p>
-                    <p className="mt-1 text-[13px] text-[var(--ink-2)]">「每一个瞬间，大喵都替你珍藏。」</p>
+                    <p className="mt-2 text-xs tracking-wide text-[var(--ink-2)]">Every Moment, Momo Remembers.</p>
                   </div>
 
                   {/* Links Group */}

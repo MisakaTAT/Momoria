@@ -558,6 +558,10 @@ export function useAlbumWorkspace({ keyboardEnabled }: UseAlbumWorkspaceOptions)
     workspace?.isGameRoot === true && activeAlbum?.id === 'backupNikkiPhotos' && !!workspace.activeUid
   const isRecycleBin = workspace?.isGameRoot === true && activeAlbum?.id === 'recycleBin'
 
+  const pendingAutoOpen = !workspaceTarget && rootsQuery.isSuccess && discoveredRoots.length > 0
+  const initializing =
+    !workspace &&
+    (rootsQuery.isLoading || pendingAutoOpen || (Boolean(workspaceTarget?.rootPath) && workspaceQuery.isLoading))
   const scanning = discovering || workspaceQuery.isFetching
   const loadingPhotos = photosQuery.isLoading || (photosQuery.isFetching && photos.length === 0)
   const decrypting = Boolean(selectedPhoto && !selectedPhoto.isVideo && decryptionQuery.isFetching)
@@ -569,6 +573,7 @@ export function useAlbumWorkspace({ keyboardEnabled }: UseAlbumWorkspaceOptions)
     activeAlbumId,
     photosCount: photos.length,
     visiblePhotos,
+    initializing,
     scanning,
     loadingPhotos,
     searchQuery,

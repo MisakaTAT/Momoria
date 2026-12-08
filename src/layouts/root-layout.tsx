@@ -8,6 +8,7 @@ import { AlbumSidebar } from '@/features/album/ui/album-sidebar'
 import { AvatarCropDialog } from '@/features/album/ui/avatar-crop-dialog'
 import { PhotoLightbox } from '@/features/album/ui/photo-lightbox'
 import { SettingsDialog } from '@/features/album/ui/settings-dialog'
+import { WelcomeScreen } from '@/features/album/ui/welcome-screen'
 import { useLanShare } from '@/features/lan-share/model/use-lan-share'
 import { LanShareDialog } from '@/features/lan-share/ui/lan-share-dialog'
 import { GalleryPage } from '@/pages/gallery-page'
@@ -140,6 +141,7 @@ export default function RootLayout() {
     workspace,
     activeAlbum,
     activeAlbumId,
+    initializing,
     scanning,
     visiblePhotos,
     lightboxIndex,
@@ -155,79 +157,100 @@ export default function RootLayout() {
 
   return (
     <div className="flex h-screen w-screen overflow-hidden bg-[var(--bg-app)] text-[var(--ink-1)]">
-      <AlbumSidebar
-        open={sidebarOpen}
-        darkMode={darkMode}
-        onToggleDark={handleToggleDark}
-        discoveredRoots={discoveredRoots}
-        workspace={workspace}
-        activeAlbumId={activeAlbumId}
-        activeDirectory={activeAlbum?.directory ?? null}
-        scanning={scanning}
-        getUidProfile={uidProfiles.getProfile}
-        onSetUidNickname={handleSetUidNickname}
-        onClearUidAvatar={handleClearUidAvatar}
-        onSelectAlbum={loadAlbum}
-        onSelectRoot={(p) => {
-          void openWorkspaceRoot(p)
-        }}
-        onAutoDiscover={() => {
-          void runAutoDiscover()
-        }}
-        onPickFolder={() => void handlePickFolder()}
-        onSelectUid={(uid) => {
-          if (workspace) {
-            void openWorkspaceRoot(workspace.rootPath, uid, activeAlbumId)
-          }
-        }}
-        onRevealDirectory={handleReveal}
-        settingsOpen={settingsOpen}
-        onOpenSettings={() => setSettingsOpen(true)}
-        onOpenGithub={handleOpenGithub}
-      />
+      {workspace ? (
+        <>
+          <AlbumSidebar
+            open={sidebarOpen}
+            darkMode={darkMode}
+            onToggleDark={handleToggleDark}
+            discoveredRoots={discoveredRoots}
+            workspace={workspace}
+            activeAlbumId={activeAlbumId}
+            activeDirectory={activeAlbum?.directory ?? null}
+            scanning={scanning}
+            getUidProfile={uidProfiles.getProfile}
+            onSetUidNickname={handleSetUidNickname}
+            onClearUidAvatar={handleClearUidAvatar}
+            onSelectAlbum={loadAlbum}
+            onSelectRoot={(p) => {
+              void openWorkspaceRoot(p)
+            }}
+            onAutoDiscover={() => {
+              void runAutoDiscover()
+            }}
+            onPickFolder={() => void handlePickFolder()}
+            onSelectUid={(uid) => {
+              void openWorkspaceRoot(workspace.rootPath, uid, activeAlbumId)
+            }}
+            onRevealDirectory={handleReveal}
+            settingsOpen={settingsOpen}
+            onOpenSettings={() => setSettingsOpen(true)}
+            onOpenGithub={handleOpenGithub}
+          />
 
-      <GalleryPage
-        controller={controller}
-        sidebarOpen={sidebarOpen}
-        onToggleSidebar={() => setSidebarOpen((prev) => !prev)}
-        onSetAsAvatar={handleRequestSetUidAvatar}
-        onCopyText={(t, l) => void handleCopyText(t, l)}
-        onSharePhotos={handleSharePhotos}
-        onOpenMobilePortal={handleOpenMobilePortal}
-      />
+          <GalleryPage
+            controller={controller}
+            sidebarOpen={sidebarOpen}
+            onToggleSidebar={() => setSidebarOpen((prev) => !prev)}
+            onSetAsAvatar={handleRequestSetUidAvatar}
+            onCopyText={(t, l) => void handleCopyText(t, l)}
+            onSharePhotos={handleSharePhotos}
+            onOpenMobilePortal={handleOpenMobilePortal}
+          />
 
-      <LanShareDialog
-        open={lanShare.open}
-        onOpenChange={handleLanOpenChange}
-        loading={lanShare.loading}
-        rotating={lanShare.rotating}
-        serverInfo={lanShare.serverInfo}
-        selectedIp={lanShare.selectedIp}
-        mode={lanShare.mode}
-        shareUrl={lanShare.shareUrl}
-        onSelectIp={lanShare.handleSelectIp}
-        onRefresh={() => void lanShare.refreshServerInfo()}
-        onRotateToken={() => void lanShare.handleRotateToken()}
-      />
+          <LanShareDialog
+            open={lanShare.open}
+            onOpenChange={handleLanOpenChange}
+            loading={lanShare.loading}
+            rotating={lanShare.rotating}
+            serverInfo={lanShare.serverInfo}
+            selectedIp={lanShare.selectedIp}
+            mode={lanShare.mode}
+            shareUrl={lanShare.shareUrl}
+            onSelectIp={lanShare.handleSelectIp}
+            onRefresh={() => void lanShare.refreshServerInfo()}
+            onRotateToken={() => void lanShare.handleRotateToken()}
+          />
 
-      <AvatarCropDialog
-        imagePath={cropImagePath}
-        accountLabel={
-          workspace?.activeUid
-            ? (uidProfiles.getProfile(workspace.activeUid).nickname ?? `UID ${workspace.activeUid}`)
-            : null
-        }
-        onClose={() => setCropImagePath(null)}
-        onConfirm={handleConfirmCroppedAvatar}
-      />
+          <AvatarCropDialog
+            imagePath={cropImagePath}
+            accountLabel={
+              workspace.activeUid
+                ? (uidProfiles.getProfile(workspace.activeUid).nickname ?? `UID ${workspace.activeUid}`)
+                : null
+            }
+            onClose={() => setCropImagePath(null)}
+            onConfirm={handleConfirmCroppedAvatar}
+          />
 
-      <PhotoLightbox
-        open={lightboxOpen}
-        photos={visiblePhotos}
-        index={lightboxIndex >= 0 ? lightboxIndex : 0}
-        onClose={closeLightbox}
-        onIndexChange={setLightboxIndex}
-      />
+          <PhotoLightbox
+            open={lightboxOpen}
+            photos={visiblePhotos}
+            index={lightboxIndex >= 0 ? lightboxIndex : 0}
+            onClose={closeLightbox}
+            onIndexChange={setLightboxIndex}
+          />
+        </>
+      ) : (
+        <WelcomeScreen
+          initializing={initializing}
+          scanning={scanning}
+          darkMode={darkMode}
+          settingsOpen={settingsOpen}
+          onToggleDark={handleToggleDark}
+          onOpenSettings={() => setSettingsOpen(true)}
+          onOpenGithub={handleOpenGithub}
+          onAutoDiscover={() => {
+            void runAutoDiscover()
+          }}
+          onPickFolder={() => {
+            void handlePickFolder()
+          }}
+          onDropPath={(path) => {
+            void openWorkspaceRoot(path)
+          }}
+        />
+      )}
 
       <SettingsDialog
         open={settingsOpen}

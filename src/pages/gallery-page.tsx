@@ -56,8 +56,6 @@ export function GalleryPage({
     isRecycleBin,
     pendingDeleteTargets,
     deletingPermanently,
-    runAutoDiscover,
-    handlePickFolder,
     refreshCurrentWorkspace,
     handleExport,
     handleBackup,
@@ -129,7 +127,6 @@ export function GalleryPage({
       {/* Center Workspace: Single-Tier Toolbar + Virtualized Canvas + Canvas-Centered BatchDock */}
       <main className="@container relative flex min-w-0 flex-1 flex-col overflow-hidden">
         <TopHud
-          hasWorkspace={!!workspace}
           albumName={activeAlbum?.name ?? null}
           visibleCount={visiblePhotos.length}
           totalCount={photosCount}
@@ -160,7 +157,6 @@ export function GalleryPage({
           <PhotoGrid
             photos={visiblePhotos}
             loading={loadingPhotos}
-            hasWorkspace={!!workspace}
             albumName={activeAlbum?.name ?? null}
             columns={columns}
             layout={layout}
@@ -174,8 +170,6 @@ export function GalleryPage({
             }}
             onOpenLightboxAt={openLightboxAt}
             onToggleCheck={toggleCheck}
-            onAutoDiscover={() => void runAutoDiscover()}
-            onPickFolder={() => void handlePickFolder()}
           />
 
           <PhotoInspector

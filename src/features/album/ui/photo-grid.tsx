@@ -8,13 +8,11 @@ import {
   Download,
   ExternalLink,
   Film,
-  FolderOpen,
   ImageOff,
   Layers,
   Maximize2,
   Monitor,
   QrCode,
-  RefreshCw,
   RotateCcw,
   SlidersHorizontal,
   Square,
@@ -24,7 +22,6 @@ import {
 import { toAssetUrl, toThumbUrl } from '@/features/album/api/album-api'
 import { formatFileSize, formatTimestamp } from '@/shared/lib/nikki-dict'
 import { cn } from '@/shared/lib/utils'
-import { Button } from '@/shared/ui/button'
 import {
   ContextMenu,
   ContextMenuContent,
@@ -59,7 +56,6 @@ export interface PhotoContextActions {
 interface PhotoGridProps {
   photos: PhotoItem[]
   loading: boolean
-  hasWorkspace: boolean
   albumName?: string | null
   columns: number
   layout: GalleryLayout
@@ -71,8 +67,6 @@ interface PhotoGridProps {
   onBackgroundClick?: () => void
   onOpenLightboxAt: (photo: PhotoItem) => void
   onToggleCheck: (photo: PhotoItem) => void
-  onAutoDiscover: () => void
-  onPickFolder: () => void
 }
 
 const GRID_COL_CLASS: Record<number, string> = {
@@ -468,7 +462,6 @@ const VirtualPhotoCanvas: React.FC<VirtualPhotoCanvasProps> = ({
 export const PhotoGrid: React.FC<PhotoGridProps> = ({
   photos,
   loading,
-  hasWorkspace,
   columns,
   layout,
   selectedId,
@@ -479,8 +472,6 @@ export const PhotoGrid: React.FC<PhotoGridProps> = ({
   onBackgroundClick,
   onOpenLightboxAt,
   onToggleCheck,
-  onAutoDiscover,
-  onPickFolder,
 }) => {
   if (loading) {
     const colCount = Math.max(2, Math.min(6, columns))
@@ -513,40 +504,6 @@ export const PhotoGrid: React.FC<PhotoGridProps> = ({
             ))}
           </div>
         )}
-      </div>
-    )
-  }
-
-  if (!hasWorkspace) {
-    return (
-      <div className="flex flex-1 items-center justify-center p-8">
-        <div className="relative w-full max-w-md rounded-lg border border-[var(--border-line)] bg-[var(--bg-panel)] p-7 text-center">
-          <span className="pointer-events-none absolute -top-px -left-px h-3 w-3 rounded-tl-[2px] border-t-2 border-l-2 border-[var(--accent)]" />
-          <span className="pointer-events-none absolute -top-px -right-px h-3 w-3 rounded-tr-[2px] border-t-2 border-r-2 border-[var(--accent)]" />
-          <span className="pointer-events-none absolute -bottom-px -left-px h-3 w-3 rounded-bl-[2px] border-b-2 border-l-2 border-[var(--accent)]" />
-          <span className="pointer-events-none absolute -right-px -bottom-px h-3 w-3 rounded-br-[2px] border-r-2 border-b-2 border-[var(--accent)]" />
-
-          <img
-            src="/logo.png"
-            alt="Momoria"
-            draggable={false}
-            className="mx-auto mb-3.5 h-16 w-16 rounded-[15px] bg-white object-cover shadow-[0_2px_8px_rgba(30,29,27,0.08)] ring-1 ring-black/[0.06] dark:ring-white/10"
-          />
-          <h2 className="text-[15px] font-semibold tracking-tight text-[var(--ink-1)]">Momoria</h2>
-          <p className="mt-1 text-[11px] tracking-wide text-[var(--ink-3)]">Every Moment, Momo Remembers.</p>
-          <p className="mt-1.5 mb-5 text-xs leading-relaxed text-[var(--ink-2)]">「每一个瞬间，大喵都替你珍藏。」</p>
-
-          <div className="flex items-center justify-center gap-2">
-            <Button variant="primary" size="lg" onClick={onAutoDiscover}>
-              <RefreshCw className="h-3.5 w-3.5" />
-              自动查找
-            </Button>
-            <Button variant="secondary" size="lg" onClick={onPickFolder}>
-              <FolderOpen className="h-3.5 w-3.5" />
-              选择文件夹
-            </Button>
-          </div>
-        </div>
       </div>
     )
   }

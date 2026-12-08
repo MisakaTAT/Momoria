@@ -28,7 +28,6 @@ import {
 import { toAssetUrl } from '@/features/album/api/album-api'
 import type { UidProfileData } from '@/features/album/model/use-uid-profiles'
 import { cn } from '@/shared/lib/utils'
-import { Button } from '@/shared/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/shared/ui/popover'
 import { Tooltip } from '@/shared/ui/tooltip'
 import type { AlbumSummary, GameRootInfo, ScanWorkspaceResult } from '@/types/app-bindings'
@@ -38,7 +37,7 @@ interface AlbumSidebarProps {
   darkMode: boolean
   onToggleDark: (e: MouseEvent<HTMLButtonElement>) => void
   discoveredRoots: GameRootInfo[]
-  workspace: ScanWorkspaceResult | null
+  workspace: ScanWorkspaceResult
   activeAlbumId: string | null
   activeDirectory: string | null
   scanning: boolean
@@ -320,7 +319,7 @@ export const AlbumSidebar: React.FC<AlbumSidebarProps> = ({
     setCollapsedSections((prev) => ({ ...prev, [key]: !prev[key] }))
   }
 
-  const albums = workspace?.albums ?? []
+  const albums = workspace.albums
   const accountAlbums = [
     ...albums.filter((a) => a.category === 'primary' && a.requiresUid),
     ...albums.filter((a) => a.category === 'secondary' && a.requiresUid && (a.exists || a.count > 0)),
@@ -335,26 +334,20 @@ export const AlbumSidebar: React.FC<AlbumSidebarProps> = ({
       (a.exists || a.count > 0 || a.id === 'backupNikkiPhotos' || a.id === 'recycleBin')
   )
 
-  const activeRootInfo = discoveredRoots.find((r) => r.path === workspace?.rootPath)
-  const activeUid = workspace?.activeUid ?? null
+  const activeRootInfo = discoveredRoots.find((r) => r.path === workspace.rootPath)
+  const activeUid = workspace.activeUid ?? null
   const activeProfile = activeUid ? getUidProfile(activeUid) : null
   const activeNickname = activeProfile?.nickname ?? null
 
-  const primaryTitle = activeUid
-    ? (activeNickname ?? `UID ${activeUid}`)
-    : workspace?.rootPath
-      ? pathBasename(workspace.rootPath)
-      : '选择目录'
+  const primaryTitle = activeUid ? (activeNickname ?? `UID ${activeUid}`) : pathBasename(workspace.rootPath)
 
   const triggerSubtitle = activeUid
     ? activeNickname
       ? `UID ${activeUid}`
       : (activeRootInfo?.channel ?? null)
-    : workspace
-      ? '本地目录'
-      : '点击检测或打开'
+    : '本地目录'
 
-  const revealTarget = activeDirectory || workspace?.rootPath || null
+  const revealTarget = activeDirectory || workspace.rootPath
 
   const startEditNickname = (uid: string) => {
     setEditingUid(uid)
@@ -398,17 +391,10 @@ export const AlbumSidebar: React.FC<AlbumSidebarProps> = ({
                 )}
               >
                 <span className="flex min-w-0 items-center gap-2">
-                  {workspace?.isGameRoot ? (
+                  {workspace.isGameRoot ? (
                     <AccountAvatar avatarPath={activeProfile?.avatarPath ?? null} label={primaryTitle} active />
                   ) : (
-                    <span
-                      className={cn(
-                        'flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-[6px] transition-colors',
-                        workspace
-                          ? 'bg-[var(--bg-subtle)] text-[var(--ink-2)]'
-                          : 'bg-[var(--bg-subtle)] text-[var(--ink-3)]'
-                      )}
-                    >
+                    <span className="flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-[6px] bg-[var(--bg-subtle)] text-[var(--ink-2)] transition-colors">
                       <FolderOpen className="h-3.5 w-3.5" />
                     </span>
                   )}
@@ -448,7 +434,7 @@ export const AlbumSidebar: React.FC<AlbumSidebarProps> = ({
               className="w-[276px] overflow-hidden rounded-[10px] border border-[var(--border-line)] p-0 shadow-[0_12px_32px_-8px_rgba(0,0,0,0.16)] dark:border-[var(--border-strong)] dark:shadow-[0_16px_40px_-8px_rgba(0,0,0,0.55)]"
             >
               {/* Accounts Section */}
-              {workspace && workspace.uids.length > 0 && (
+              {workspace.uids.length > 0 && (
                 <div className="p-1.5">
                   <div className="px-2 pt-1 pb-1.5 text-[10.5px] font-medium text-[var(--ink-3)]">账号</div>
 
@@ -559,7 +545,7 @@ export const AlbumSidebar: React.FC<AlbumSidebarProps> = ({
               )}
 
               {/* Custom Local Folder Context */}
-              {workspace && !workspace.isGameRoot && (
+              {!workspace.isGameRoot && (
                 <div className="p-1.5">
                   <div className="px-2 pt-1 pb-1.5 text-[10.5px] font-medium text-[var(--ink-3)]">当前目录</div>
                   <div className="flex items-center gap-2 rounded-[6px] bg-[var(--bg-subtle)]/70 px-2 py-1.5">
@@ -581,15 +567,13 @@ export const AlbumSidebar: React.FC<AlbumSidebarProps> = ({
                 <div
                   className={cn(
                     'p-1.5',
-                    workspace &&
-                      (workspace.uids.length > 0 || !workspace.isGameRoot) &&
-                      'border-t border-[var(--border-line)]'
+                    (workspace.uids.length > 0 || !workspace.isGameRoot) && 'border-t border-[var(--border-line)]'
                   )}
                 >
                   <div className="px-2 pt-1 pb-1.5 text-[10.5px] font-medium text-[var(--ink-3)]">游戏目录</div>
                   <div className="max-h-36 space-y-0.5 overflow-y-auto">
                     {discoveredRoots.map((root) => {
-                      const active = workspace?.rootPath === root.path
+                      const active = workspace.rootPath === root.path
                       return (
                         <button
                           key={root.path}
@@ -629,7 +613,7 @@ export const AlbumSidebar: React.FC<AlbumSidebarProps> = ({
               <div
                 className={cn(
                   'space-y-0.5 bg-[var(--bg-app)]/55 p-1.5',
-                  (discoveredRoots.length > 0 || (workspace && (workspace.uids.length > 0 || !workspace.isGameRoot))) &&
+                  (discoveredRoots.length > 0 || workspace.uids.length > 0 || !workspace.isGameRoot) &&
                     'border-t border-[var(--border-line)]'
                 )}
               >
@@ -677,7 +661,7 @@ export const AlbumSidebar: React.FC<AlbumSidebarProps> = ({
 
         {/* Scrollable Categorized Album List */}
         <div className="flex-1 overflow-y-auto px-2.5 py-1.5">
-          {workspace && albums.length > 0 ? (
+          {albums.length > 0 ? (
             <div ref={navListRef} className="relative space-y-2.5">
               <div
                 aria-hidden="true"
@@ -735,18 +719,8 @@ export const AlbumSidebar: React.FC<AlbumSidebarProps> = ({
               )}
             </div>
           ) : (
-            <div className="space-y-2 px-1.5 py-4 text-center">
-              <p className="text-[11px] text-[var(--ink-3)]">尚未打开相册目录</p>
-              <div className="flex flex-col gap-1.5">
-                <Button size="sm" variant="secondary" onClick={onAutoDiscover} disabled={scanning}>
-                  <RefreshCw className={cn('h-3 w-3', scanning && 'animate-spin')} />
-                  自动查找游戏目录
-                </Button>
-                <Button size="sm" variant="ghost" onClick={onPickFolder}>
-                  <FolderOpen className="h-3 w-3" />
-                  手动选择文件夹
-                </Button>
-              </div>
+            <div className="px-2 py-6 text-center">
+              <p className="text-[11px] text-[var(--ink-3)]">当前目录暂无相册</p>
             </div>
           )}
         </div>

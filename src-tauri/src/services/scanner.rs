@@ -550,10 +550,20 @@ pub fn resolve_album_dir_by_id(game_root: &Path, album_id: &str, uid: Option<&st
 }
 
 pub fn scan_workspace(root_input: &str, requested_uid: Option<String>) -> Result<ScanWorkspaceResult, String> {
-    let input_path = PathBuf::from(root_input);
-    if !input_path.exists() {
+    let raw_path = PathBuf::from(root_input);
+    if !raw_path.exists() {
         return Err(format!("目录不存在: {}", root_input));
     }
+    let input_path = if raw_path.is_file() {
+        raw_path
+            .parent()
+            .map(Path::to_path_buf)
+            .ok_or_else(|| format!("请选择有效的文件夹: {}", root_input))?
+    } else if raw_path.is_dir() {
+        raw_path
+    } else {
+        return Err(format!("请选择有效的文件夹: {}", root_input));
+    };
 
     if let Some(game_root) = resolve_game_root(&input_path) {
         let uids = discover_uids(&game_root);
@@ -799,5 +809,33 @@ mod tests {
         assert_eq!(standalone_item.thumbnail_path, None);
 
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn scan_workspace_falls_back_to_parent_dir_when_given_file_path() {
+        let root = std::env::temp_dir().join(format!(
+            "momoria_file_drop_test_{}",
+            std::time::SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        fs::create_dir_all(&root).unwrap();
+        let photo = root.join("sample.jpg");
+        fs::write(&photo, b"fake-jpg").unwrap();
+
+        let res = scan_workspace(&photo.to_string_lossy(), None).unwrap();
+        assert!(!res.is_game_root);
+        assert_eq!(res.root_path, root.to_string_lossy());
+        assert_eq!(res.total_photos, 1);
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn scan_workspace_errors_on_missing_path() {
+        let missing = std::env::temp_dir().join("momoria_definitely_missing_path_xyz");
+        let err = scan_workspace(&missing.to_string_lossy(), None).unwrap_err();
+        assert!(err.contains("目录不存在"));
     }
 }
