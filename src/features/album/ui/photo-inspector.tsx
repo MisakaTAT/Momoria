@@ -240,6 +240,7 @@ export const PhotoInspector: React.FC<PhotoInspectorProps> = ({
   const dressing = activeDecryption?.dressing ?? null
   const nikki = activeDecryption?.nikki ?? null
   const multiPlayer = activeDecryption?.multiPlayer ?? null
+  const hasRawData = Boolean(activeDecryption?.rawPhotoJson || activeDecryption?.rawCameraJson)
 
   const hasPrev = activeIndex > 0
   const hasNext = activeIndex >= 0 && activeIndex < totalCount - 1
@@ -471,15 +472,30 @@ export const PhotoInspector: React.FC<PhotoInspectorProps> = ({
               ))}
             </div>
           </div>
-        ) : !activeDecryption || !activeDecryption.hasParams ? (
+        ) : !activeDecryption || (!activeDecryption.hasParams && !(tab === 'raw' && hasRawData)) ? (
           <div className="space-y-3 py-1">
             {tab === 'camera' && <PhotoHistogram photo={activePhoto} />}
             <div className="space-y-1.5 rounded-[6px] border border-[var(--border-line)] bg-[var(--bg-app)] px-4 py-7 text-center">
               <p className="text-xs font-medium text-[var(--ink-1)]">
-                {activeDecryption?.notContained ? '没有拍摄参数' : '读取拍摄参数失败'}
+                {activeDecryption?.notContained
+                  ? '没有拍摄参数'
+                  : hasRawData
+                    ? '参数格式暂未完全适配'
+                    : '读取拍摄参数失败'}
               </p>
               {activeDecryption?.error && (
                 <p className="text-[11px] leading-relaxed text-[var(--ink-3)]">{activeDecryption.error}</p>
+              )}
+              {hasRawData && (
+                <div className="pt-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setTab('raw')}
+                    className="cursor-pointer text-[11px] font-medium text-[var(--accent)] hover:underline"
+                  >
+                    查看已解密的原始数据
+                  </button>
+                </div>
               )}
             </div>
           </div>
@@ -579,7 +595,9 @@ export const PhotoInspector: React.FC<PhotoInspectorProps> = ({
                     </div>
                   </>
                 ) : (
-                  <div className="py-8 text-center text-xs text-[var(--ink-3)]">未包含相机参数</div>
+                  <div className="py-8 text-center text-xs text-[var(--ink-3)]">
+                    {activeDecryption.error ?? '未包含相机参数'}
+                  </div>
                 )}
               </div>
             )}
@@ -731,6 +749,11 @@ export const PhotoInspector: React.FC<PhotoInspectorProps> = ({
             {/* TAB 3: Raw Data */}
             {tab === 'raw' && (
               <div className="space-y-3 pb-2">
+                {activeDecryption.error && (
+                  <div className="rounded-[6px] border border-[var(--border-line)] bg-[var(--bg-app)] px-2.5 py-2 text-[11px] leading-relaxed text-[var(--ink-2)]">
+                    {activeDecryption.error}
+                  </div>
+                )}
                 {activeDecryption.matchedUid && (
                   <div className="font-mono text-[11px] text-[var(--ink-2)]">
                     所属账号：{activeDecryption.matchedUid}

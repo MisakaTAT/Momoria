@@ -81,6 +81,11 @@ pub fn uid_key(uid: &str) -> [u8; 32] {
     key
 }
 
+fn has_unexpected_control_chars(s: &str) -> bool {
+    s.bytes()
+        .any(|b| (b < 0x20 && !matches!(b, b'\t' | b'\n' | b'\r')) || b == 0x7F)
+}
+
 pub fn decrypt_camera_cipher(cipher_b64: &str) -> Result<String, CodecError> {
     let ct = b64_decode(cipher_b64.trim().as_bytes())?;
     let mut pt = Aes256::new(&CAMERA_KEY).decrypt_ecb(&ct)?;
@@ -88,7 +93,11 @@ pub fn decrypt_camera_cipher(cipher_b64: &str) -> Result<String, CodecError> {
         pt.pop();
     }
     let text = String::from_utf8(pt).map_err(|_| CodecError::WrongKey)?;
-    Ok(text.trim().to_string())
+    let trimmed = text.trim();
+    if trimmed.is_empty() || has_unexpected_control_chars(trimmed) {
+        return Err(CodecError::WrongKey);
+    }
+    Ok(trimmed.to_string())
 }
 
 #[cfg(test)]
@@ -97,24 +106,38 @@ pub fn encrypt_camera_plain(plain: &str) -> String {
     b64_encode(&ct)
 }
 
-pub fn extract_jpeg_ciphertext(file: &[u8]) -> Result<Vec<u8>, CodecError> {
+fn try_decode_aligned_b64(slice: &[u8]) -> Option<Vec<u8>> {
+    if slice.is_empty() {
+        return None;
+    }
+    let ct = b64_decode(slice).ok()?;
+    if ct.is_empty() || !ct.len().is_multiple_of(16) {
+        return None;
+    }
+    Some(ct)
+}
+
+pub fn extract_jpeg_ciphertext_candidates(file: &[u8]) -> Vec<Vec<u8>> {
     if file.len() < 4 {
-        return Err(CodecError::NoPayload);
+        return Vec::new();
     }
 
+    let mut candidates = Vec::new();
     let mut right = file.len();
     let mut prev_eoi: Option<usize> = None;
+    let mut last_eoi: Option<usize> = None;
 
+    // 策略 1（主路径）：提取位于两个 JPEG EOI 标记（FF D9 ... FF D9）之间的 Base64 密文，
+    // 从右向左扫描以跳过内嵌 EXIF 缩略图的 EOI 标记。
     while let Some(pos) = file[..right].windows(2).rposition(|w| w == JPEG_EOI) {
-        if let Some(end) = prev_eoi {
-            let candidate = &file[pos + 2..end];
-            if !candidate.is_empty()
-                && let Ok(ct) = b64_decode(candidate)
-                && !ct.is_empty()
-                && ct.len().is_multiple_of(16)
-            {
-                return Ok(ct);
-            }
+        if last_eoi.is_none() {
+            last_eoi = Some(pos);
+        }
+        if let Some(end) = prev_eoi
+            && let Some(ct) = try_decode_aligned_b64(&file[pos + 2..end])
+            && !candidates.contains(&ct)
+        {
+            candidates.push(ct);
         }
         prev_eoi = Some(pos);
         if pos == 0 {
@@ -123,7 +146,29 @@ pub fn extract_jpeg_ciphertext(file: &[u8]) -> Result<Vec<u8>, CodecError> {
         right = pos;
     }
 
-    Err(CodecError::NoPayload)
+    // 策略 2（回退路径）：提取最后一个 EOI 标记之后直到文件末尾（EOF）的 Base64 密文，
+    // 兼容后续游戏版本可能去掉末尾冗余 FF D9 标记的情况。
+    if let Some(last) = last_eoi {
+        let tail = &file[last + 2..];
+        let trimmed_tail = match tail.iter().rposition(|&b| b != 0) {
+            Some(idx) => &tail[..=idx],
+            None => &[],
+        };
+        if let Some(ct) = try_decode_aligned_b64(trimmed_tail)
+            && !candidates.contains(&ct)
+        {
+            candidates.push(ct);
+        }
+    }
+
+    candidates
+}
+
+pub fn extract_jpeg_ciphertext(file: &[u8]) -> Result<Vec<u8>, CodecError> {
+    extract_jpeg_ciphertext_candidates(file)
+        .into_iter()
+        .next()
+        .ok_or(CodecError::NoPayload)
 }
 
 pub fn decrypt_jpeg_ciphertext(ciphertext: &[u8], key: &[u8; 32]) -> Result<String, CodecError> {
@@ -133,7 +178,10 @@ pub fn decrypt_jpeg_ciphertext(ciphertext: &[u8], key: &[u8; 32]) -> Result<Stri
     }
     let text = String::from_utf8(pt).map_err(|_| CodecError::WrongKey)?;
     let trimmed = text.trim();
-    if trimmed.is_empty() || (!trimmed.starts_with('{') && !trimmed.starts_with('[')) {
+    if trimmed.is_empty()
+        || (!trimmed.starts_with('{') && !trimmed.starts_with('['))
+        || has_unexpected_control_chars(trimmed)
+    {
         return Err(CodecError::WrongKey);
     }
     Ok(trimmed.to_string())
@@ -219,5 +267,29 @@ mod tests {
             decrypt_jpeg_ciphertext(&extracted, &uid_key("999999999")),
             Err(CodecError::WrongKey)
         );
+    }
+
+    #[test]
+    fn jpeg_extraction_supports_eof_fallback_and_prioritizes_eoi_bounded_payload() {
+        let uid = "100000001";
+        let plain = r#"{"SocialPhoto":{"WeatherType":2}}"#;
+        let ct = Aes256::new(&uid_key(uid)).encrypt_ecb_zero_padded(plain.as_bytes());
+        let b64 = b64_encode(&ct);
+
+        // 场景 A：密文后没有末尾 FF D9 标记（密文直接延续到 EOF）
+        let mut eof_only = b"\xFF\xD8main-image\xFF\xD9".to_vec();
+        eof_only.extend_from_slice(b64.as_bytes());
+        let extracted = extract_jpeg_ciphertext(&eof_only).unwrap();
+        assert_eq!(decrypt_jpeg_ciphertext(&extracted, &uid_key(uid)).unwrap(), plain);
+
+        // 场景 B：双 EOI 后附带 64 位十六进制哈希（该哈希本身恰好也是合法且 16 字节对齐的 Base64）
+        let mut with_hex_hash = b"\xFF\xD8main-image\xFF\xD9".to_vec();
+        with_hex_hash.extend_from_slice(b64.as_bytes());
+        with_hex_hash.extend_from_slice(b"\xFF\xD9");
+        with_hex_hash.extend_from_slice(b"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef");
+        let candidates = extract_jpeg_ciphertext_candidates(&with_hex_hash);
+        assert!(candidates.len() >= 2);
+        // 优先候选必须是双 EOI 夹带的真实密文，而不是末尾的十六进制哈希
+        assert_eq!(decrypt_jpeg_ciphertext(&candidates[0], &uid_key(uid)).unwrap(), plain);
     }
 }

@@ -11,4 +11,6 @@ pub enum CodecError {
     NoPayload,
     #[error("解密密钥不匹配（UID 错误或数据已损坏）")]
     WrongKey,
+    #[error("已解密照片数据，但参数格式为未适配的新版本")]
+    UnsupportedFormat,
 }

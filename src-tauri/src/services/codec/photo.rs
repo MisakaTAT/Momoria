@@ -1,17 +1,31 @@
 use super::CodecError;
-use super::crypto::{CAMERA_KEY, decrypt_camera_cipher, decrypt_jpeg_ciphertext, extract_jpeg_ciphertext, uid_key};
+use super::crypto::{
+    CAMERA_KEY, decrypt_camera_cipher, decrypt_jpeg_ciphertext, extract_jpeg_ciphertext_candidates, uid_key,
+};
 use crate::dto::codec::{
     ClothItem, DressingParams, EditPhotoState, EurekaItem, GameTime, InteractionParams, LocationInfo, MomoActionParams,
     MultiPlayerInfo, NamedStrength, NikkiParams, NikkiPoseInfo, ObjectParams, PhotoDecryptionResult, PhotographyInfo,
     RichCameraParams, Rot3, TaskInfo, Vec3,
 };
+use crate::services::scanner::is_numeric_uid;
 use serde_json::Value;
-use std::fs;
+use std::fs::{self, File};
+use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
-const MAX_PHOTO_SIZE: u64 = 25 * 1024 * 1024;
+const TAIL_READ_BYTES: u64 = 2 * 1024 * 1024;
+const MAX_FULL_READ_BYTES: u64 = 64 * 1024 * 1024;
 const MOMO_AXIS_SCALE: f64 = 400.0;
 const MOMO_ROTATE_SCALE: f64 = 180.0;
+const CAMERA_PARAM_KEYS: &[&str] = &["CameraParams", "camera_params", "cameraParams"];
+const KNOWN_UID_PARENT_DIRS: &[&str] = &[
+    "gameplayphotos",
+    "diy",
+    "customavatar",
+    "customcard",
+    "customhomeboardphoto",
+    "hometemplate",
+];
 
 fn failed_decryption(error: String, not_contained: bool) -> PhotoDecryptionResult {
     PhotoDecryptionResult {
@@ -73,54 +87,199 @@ pub fn decompose_eureka_id(raw_id: i64) -> EurekaItem {
     }
 }
 
+fn find_matching_bracket(bytes: &[u8], open_idx: usize) -> Option<usize> {
+    let mut depth = 0usize;
+    let mut in_string = false;
+    let mut escape = false;
+
+    for (i, &b) in bytes.iter().enumerate().skip(open_idx) {
+        if in_string {
+            if escape {
+                escape = false;
+            } else if b == b'\\' {
+                escape = true;
+            } else if b == b'"' {
+                in_string = false;
+            }
+            continue;
+        }
+        match b {
+            b'"' => in_string = true,
+            b'[' | b'{' => depth += 1,
+            b']' | b'}' => {
+                depth = depth.checked_sub(1)?;
+                if depth == 0 {
+                    return (b == b']').then_some(i);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+fn split_top_level(s: &str, sep: u8) -> Vec<&str> {
+    let bytes = s.as_bytes();
+    let mut parts = Vec::new();
+    let mut start = 0usize;
+    let mut depth = 0usize;
+    let mut in_string = false;
+    let mut escape = false;
+
+    for (i, &b) in bytes.iter().enumerate() {
+        if in_string {
+            if escape {
+                escape = false;
+            } else if b == b'\\' {
+                escape = true;
+            } else if b == b'"' {
+                in_string = false;
+            }
+            continue;
+        }
+        match b {
+            b'"' => in_string = true,
+            b'[' | b'{' => depth += 1,
+            b']' | b'}' => depth = depth.saturating_sub(1),
+            _ if b == sep && depth == 0 => {
+                parts.push(&s[start..i]);
+                start = i + 1;
+            }
+            _ => {}
+        }
+    }
+    parts.push(&s[start..]);
+    parts
+}
+
+fn split_first_top_level_colon(s: &str) -> Option<(&str, &str)> {
+    let bytes = s.as_bytes();
+    let mut depth = 0usize;
+    let mut in_string = false;
+    let mut escape = false;
+
+    for (i, &b) in bytes.iter().enumerate() {
+        if in_string {
+            if escape {
+                escape = false;
+            } else if b == b'\\' {
+                escape = true;
+            } else if b == b'"' {
+                in_string = false;
+            }
+            continue;
+        }
+        match b {
+            b'"' => in_string = true,
+            b'[' | b'{' => depth += 1,
+            b']' | b'}' => depth = depth.saturating_sub(1),
+            b':' if depth == 0 => return Some((&s[..i], &s[i + 1..])),
+            _ => {}
+        }
+    }
+    None
+}
+
+fn is_valid_unquoted_map_key(k: &str) -> bool {
+    !k.is_empty()
+        && k.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'))
+}
+
+fn is_plausible_json_value(v: &str) -> bool {
+    if v.is_empty() {
+        return false;
+    }
+    if matches!(v, "true" | "false" | "null") || v.parse::<f64>().is_ok() {
+        return true;
+    }
+    (v.starts_with('"') && v.ends_with('"') && v.len() >= 2)
+        || (v.starts_with('{') && v.ends_with('}'))
+        || (v.starts_with('[') && v.ends_with(']'))
+}
+
 pub fn normalize_id_maps(input: &str) -> String {
     if !input.contains("[:") {
         return input.to_string();
     }
+    let bytes = input.as_bytes();
     let mut out = String::with_capacity(input.len() + 32);
-    let mut i = 0;
-    while i < input.len() {
-        let Some(rel_start) = input[i..].find("[:") else {
-            out.push_str(&input[i..]);
-            break;
-        };
-        let start = i + rel_start;
-        out.push_str(&input[i..start]);
-        let Some(rel_end) = input[start + 2..].find(']') else {
-            out.push_str(&input[start..start + 2]);
-            i = start + 2;
+    let mut last_flush = 0usize;
+    let mut i = 0usize;
+    let mut in_string = false;
+    let mut escape = false;
+
+    while i < bytes.len() {
+        let b = bytes[i];
+        if in_string {
+            if escape {
+                escape = false;
+            } else if b == b'\\' {
+                escape = true;
+            } else if b == b'"' {
+                in_string = false;
+            }
+            i += 1;
             continue;
-        };
-        let end = start + 2 + rel_end;
-        let body = input[start + 2..end].trim();
-        if body.is_empty() {
-            out.push_str("{}");
+        }
+        if b == b'"' {
+            in_string = true;
+            i += 1;
+            continue;
+        }
+        if b == b'['
+            && i + 1 < bytes.len()
+            && bytes[i + 1] == b':'
+            && let Some(end) = find_matching_bracket(bytes, i)
+        {
+            out.push_str(&input[last_flush..i]);
+            let raw_body = input[i + 2..end].trim();
+            if raw_body.is_empty() {
+                out.push_str("{}");
+            } else {
+                let normalized_body = normalize_id_maps(raw_body);
+                let mut entries = Vec::new();
+                let mut valid = true;
+                for part in split_top_level(&normalized_body, b',') {
+                    let part = part.trim();
+                    if part.is_empty() {
+                        continue;
+                    }
+                    if let Some((raw_k, raw_v)) = split_first_top_level_colon(part) {
+                        let (k, v) = (raw_k.trim(), raw_v.trim());
+                        let formatted_key = if k.starts_with('"') && k.ends_with('"') && k.len() >= 2 {
+                            Some(k.to_string())
+                        } else if is_valid_unquoted_map_key(k) {
+                            Some(format!("\"{k}\""))
+                        } else {
+                            None
+                        };
+                        if let Some(fk) = formatted_key
+                            && is_plausible_json_value(v)
+                        {
+                            entries.push(format!("{fk}:{v}"));
+                            continue;
+                        }
+                    }
+                    valid = false;
+                    break;
+                }
+                if valid && !entries.is_empty() {
+                    out.push('{');
+                    out.push_str(&entries.join(","));
+                    out.push('}');
+                } else {
+                    out.push_str(&input[i..=end]);
+                }
+            }
+            last_flush = end + 1;
             i = end + 1;
             continue;
         }
-        let mut entries = Vec::new();
-        let mut valid = true;
-        for part in body.split(',') {
-            if let Some((k, v)) = part.trim().split_once(':') {
-                let (k, v) = (k.trim(), v.trim());
-                let k_ok = !k.is_empty() && k.trim_start_matches('-').chars().all(|c| c.is_ascii_digit());
-                if k_ok && v.parse::<f64>().is_ok() {
-                    entries.push(format!("\"{k}\":{v}"));
-                    continue;
-                }
-            }
-            valid = false;
-            break;
-        }
-        if valid {
-            out.push('{');
-            out.push_str(&entries.join(","));
-            out.push('}');
-        } else {
-            out.push_str(&input[start..=end]);
-        }
-        i = end + 1;
+        i += 1;
     }
+
+    out.push_str(&input[last_flush..]);
     out
 }
 
@@ -207,7 +366,12 @@ pub fn parse_camera_params_text(text: &str, cipher_code: Option<String>) -> Opti
 
     let arr: Vec<Value> = if trimmed.starts_with('{') {
         let obj: Value = serde_json::from_str(trimmed).ok()?;
-        obj.get("camera")?.as_array()?.clone()
+        pick(
+            &obj,
+            &["camera", "Camera", "camera_params", "cameraParams", "CameraParams"],
+        )?
+        .as_array()?
+        .clone()
     } else if trimmed.starts_with('[') && trimmed.ends_with(']') {
         serde_json::from_str(trimmed).ok()?
     } else {
@@ -230,41 +394,45 @@ pub fn parse_camera_params_text(text: &str, cipher_code: Option<String>) -> Opti
         strength: as_f64(arr.get(18)),
     });
 
-    let mut camera_version = "unknown".to_string();
-    let mut momo_action = None;
-    let mut nikki_pose_info = None;
+    let flag = as_i64_opt(arr.get(31));
+    let nikki_pose_info = if arr.len() >= 43 { parse_nikki_pose(&arr) } else { None };
 
-    match arr.len() {
-        31 => camera_version = "v1".to_string(),
-        32 | 40 => {
-            if let Some(flag) = as_i64_opt(arr.get(31)) {
-                if flag == 1 && arr.len() == 40 {
-                    if let Some(momo) = parse_momo_disable(&arr, None) {
-                        camera_version = "v2".to_string();
-                        momo_action = Some(momo);
-                    }
-                } else if flag != 1 && arr.len() == 32 {
-                    camera_version = "v2".to_string();
-                }
+    let momo_action = if arr.len() >= 40 && flag == Some(1) {
+        let pose_time = if arr.len() >= 44 { as_f64_opt(arr.get(43)) } else { None };
+        parse_momo_disable(&arr, pose_time)
+    } else {
+        None
+    };
+
+    let camera_version = match arr.len() {
+        31 => "v1",
+        32 => {
+            if flag.is_some_and(|f| f != 1) {
+                "v2"
+            } else {
+                "unknown"
+            }
+        }
+        40 => {
+            if momo_action.is_some() {
+                "v2"
+            } else if flag.is_some() {
+                "v2+"
+            } else {
+                "unknown"
             }
         }
         44 => {
-            if let Some(flag) = as_i64_opt(arr.get(31)) {
-                nikki_pose_info = parse_nikki_pose(&arr);
-                if flag == 1 {
-                    if let Some(pose_time) = as_f64_opt(arr.get(43))
-                        && let Some(momo) = parse_momo_disable(&arr, Some(pose_time))
-                    {
-                        camera_version = "v3".to_string();
-                        momo_action = Some(momo);
-                    }
-                } else {
-                    camera_version = "v3".to_string();
-                }
+            if flag.is_some() && (flag != Some(1) || momo_action.is_some()) {
+                "v3"
+            } else {
+                "v3+"
             }
         }
-        _ => {}
+        n if n > 44 => "v3+",
+        _ => "v2+",
     }
+    .to_string();
 
     Some(RichCameraParams {
         focal_length: as_f64(arr.get(14)),
@@ -590,40 +758,192 @@ fn merge_rich_camera(mut camera: RichCameraParams, root: &Value) -> RichCameraPa
     camera
 }
 
-fn extract_camera_params_b64(photo_json: &str) -> Option<String> {
-    let needle = "\"CameraParams\":\"";
-    let start = photo_json.find(needle)? + needle.len();
-    let rest = &photo_json[start..];
-    let end = rest.find('"')?;
-    Some(rest[..end].replace("\\/", "/"))
+fn is_camera_params_key(key: &str) -> bool {
+    key.eq_ignore_ascii_case("cameraparams") || key.eq_ignore_ascii_case("camera_params")
+}
+
+fn find_camera_params_recursive(val: &Value, depth: usize) -> Option<&Value> {
+    if depth == 0 {
+        return None;
+    }
+    match val {
+        Value::Object(map) => {
+            for (k, v) in map {
+                if is_camera_params_key(k) {
+                    return Some(v);
+                }
+            }
+            for v in map.values() {
+                if let Some(found) = find_camera_params_recursive(v, depth - 1) {
+                    return Some(found);
+                }
+            }
+            None
+        }
+        Value::Array(arr) => arr
+            .iter()
+            .find_map(|item| find_camera_params_recursive(item, depth - 1)),
+        _ => None,
+    }
+}
+
+fn find_camera_params_value(root: &Value) -> Option<&Value> {
+    if let Some(social) = get_social_photo(root) {
+        if let Some(v) = pick(social, CAMERA_PARAM_KEYS) {
+            return Some(v);
+        }
+        if let Some(pi) = get_photo_info(social)
+            && let Some(v) = pick(pi, CAMERA_PARAM_KEYS)
+        {
+            return Some(v);
+        }
+    }
+    if let Some(v) = pick(root, CAMERA_PARAM_KEYS) {
+        return Some(v);
+    }
+    find_camera_params_recursive(root, 8)
+}
+
+fn decode_camera_from_value(
+    cam_val: &Value,
+    root: &Value,
+) -> (Option<RichCameraParams>, Option<String>, Option<String>) {
+    match cam_val {
+        Value::Null => (None, None, None),
+        Value::String(raw) => {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("none") {
+                return (None, None, None);
+            }
+            match decrypt_camera_cipher(trimmed) {
+                Ok(cam_text) => {
+                    if let Some(base_cam) = parse_camera_params_text(&cam_text, Some(trimmed.to_string())) {
+                        (Some(merge_rich_camera(base_cam, root)), Some(cam_text), None)
+                    } else {
+                        (
+                            None,
+                            Some(cam_text),
+                            Some("相机参数已解密，但参数结构为未适配的新版本".to_string()),
+                        )
+                    }
+                }
+                Err(_) => {
+                    if let Some(base_cam) = parse_camera_params_text(trimmed, None) {
+                        (Some(merge_rich_camera(base_cam, root)), Some(trimmed.to_string()), None)
+                    } else {
+                        (
+                            None,
+                            None,
+                            Some("相机参数解密失败，可能是游戏更新了相机参数编码格式".to_string()),
+                        )
+                    }
+                }
+            }
+        }
+        Value::Array(_) | Value::Object(_) => {
+            let Ok(cam_text) = serde_json::to_string(cam_val) else {
+                return (None, None, Some("相机参数序列化失败".to_string()));
+            };
+            if let Some(base_cam) = parse_camera_params_text(&cam_text, None) {
+                (Some(merge_rich_camera(base_cam, root)), Some(cam_text), None)
+            } else {
+                (None, Some(cam_text), Some("相机参数为未适配的新版本结构".to_string()))
+            }
+        }
+        _ => (None, None, None),
+    }
+}
+
+pub fn extract_uids_from_path(path: &str) -> Vec<String> {
+    let components: Vec<String> = Path::new(path)
+        .components()
+        .map(|c| c.as_os_str().to_string_lossy().to_string())
+        .collect();
+
+    // 若末尾分段是带扩展名的文件名则排除，仅保留目录段参与 UID 识别。
+    let dir_end = if components
+        .last()
+        .is_some_and(|last| last.contains('.') || !is_numeric_uid(last))
+    {
+        components.len().saturating_sub(1)
+    } else {
+        components.len()
+    };
+
+    let mut prioritized = Vec::new();
+    let mut others = Vec::new();
+
+    for i in (0..dir_end).rev() {
+        let seg = &components[i];
+        if !is_numeric_uid(seg) {
+            continue;
+        }
+        let parent_is_known = i > 0
+            && KNOWN_UID_PARENT_DIRS
+                .iter()
+                .any(|known| components[i - 1].eq_ignore_ascii_case(known));
+        if parent_is_known {
+            if !prioritized.contains(seg) {
+                prioritized.push(seg.clone());
+            }
+        } else if !others.contains(seg) {
+            others.push(seg.clone());
+        }
+    }
+
+    for uid in others {
+        if !prioritized.contains(&uid) {
+            prioritized.push(uid);
+        }
+    }
+    prioritized
 }
 
 pub fn extract_uid_from_path(path: &str) -> Option<String> {
-    Path::new(path).components().find_map(|c| {
-        let s = c.as_os_str().to_string_lossy();
-        ((6..=20).contains(&s.len()) && s.chars().all(|ch| ch.is_ascii_digit())).then(|| s.to_string())
-    })
+    extract_uids_from_path(path).into_iter().next()
 }
 
-fn decode_ciphertext_with_uid(ciphertext: &[u8], uid: Option<&str>) -> Result<PhotoDecryptionResult, CodecError> {
+enum DecodeOutcome {
+    Parsed(PhotoDecryptionResult),
+    Degraded(PhotoDecryptionResult),
+}
+
+fn decode_ciphertext_with_uid(ciphertext: &[u8], uid: Option<&str>) -> Result<DecodeOutcome, CodecError> {
     let key = match uid {
         Some(u) if !u.is_empty() => uid_key(u),
         _ => CAMERA_KEY,
     };
     let step1_text = decrypt_jpeg_ciphertext(ciphertext, &key)?;
     let normalized_json = normalize_id_maps(&step1_text);
-    let parsed_root: Value = serde_json::from_str(&normalized_json).map_err(|_| CodecError::WrongKey)?;
+    let parsed_root: Value = match serde_json::from_str(&normalized_json) {
+        Ok(val) => val,
+        Err(_) => {
+            return Ok(DecodeOutcome::Degraded(PhotoDecryptionResult {
+                has_params: false,
+                not_contained: false,
+                matched_uid: uid.map(str::to_string),
+                error: Some("已解密照片数据，但参数格式为未适配的新版本，可在「原始数据」中查看".to_string()),
+                camera: None,
+                photography: None,
+                nikki: None,
+                dressing: None,
+                interactions: None,
+                multi_player: None,
+                raw_photo_json: Some(step1_text),
+                raw_camera_json: None,
+            }));
+        }
+    };
 
     let mut raw_camera_json = None;
     let mut rich_camera = None;
+    let mut camera_warning = None;
 
-    if let Some(cam_b64) = extract_camera_params_b64(&step1_text) {
-        if let Ok(cam_text) = decrypt_camera_cipher(&cam_b64) {
-            if let Some(base_cam) = parse_camera_params_text(&cam_text, Some(cam_b64)) {
-                rich_camera = Some(merge_rich_camera(base_cam, &parsed_root));
-            }
-            raw_camera_json = Some(cam_text);
-        }
+    if let Some(cam_val) = find_camera_params_value(&parsed_root) {
+        let (cam, raw_cam, warn) = decode_camera_from_value(cam_val, &parsed_root);
+        rich_camera = cam;
+        raw_camera_json = raw_cam;
+        camera_warning = warn;
     } else if parsed_root.is_array()
         && let Some(cam) = parse_camera_params_text(&step1_text, None)
     {
@@ -643,11 +963,11 @@ fn decode_ciphertext_with_uid(ciphertext: &[u8], uid: Option<&str>) -> Result<Ph
     let has_any =
         rich_camera.is_some() || photography.is_some() || dressing.as_ref().is_some_and(|d| !d.clothes.is_empty());
 
-    Ok(PhotoDecryptionResult {
+    Ok(DecodeOutcome::Parsed(PhotoDecryptionResult {
         has_params: has_any,
         not_contained: !has_any,
         matched_uid: uid.map(str::to_string),
-        error: None,
+        error: camera_warning,
         camera: rich_camera,
         photography,
         nikki,
@@ -656,35 +976,45 @@ fn decode_ciphertext_with_uid(ciphertext: &[u8], uid: Option<&str>) -> Result<Ph
         multi_player,
         raw_photo_json: Some(step1_text),
         raw_camera_json,
-    })
+    }))
+}
+
+fn read_photo_tail_bytes(file_path: &str, max_tail: u64) -> Result<(Vec<u8>, u64, bool), String> {
+    let mut file = File::open(file_path).map_err(|e| format!("无法读取照片文件: {e}"))?;
+    let file_len = file.metadata().map_err(|e| format!("无法读取照片元数据: {e}"))?.len();
+
+    if file_len <= max_tail {
+        let mut buf = Vec::with_capacity(file_len as usize);
+        file.read_to_end(&mut buf)
+            .map_err(|e| format!("读取照片内容失败: {e}"))?;
+        Ok((buf, file_len, true))
+    } else {
+        file.seek(SeekFrom::End(-(max_tail as i64)))
+            .map_err(|e| format!("定位照片尾部失败: {e}"))?;
+        let mut buf = Vec::with_capacity(max_tail as usize);
+        file.read_to_end(&mut buf)
+            .map_err(|e| format!("读取照片尾部失败: {e}"))?;
+        Ok((buf, file_len, false))
+    }
 }
 
 pub fn decode_photo_file(file_path: &str, uid: Option<String>, candidate_uids: Vec<String>) -> PhotoDecryptionResult {
-    let meta = match fs::metadata(file_path) {
-        Ok(m) => m,
-        Err(e) => return failed_decryption(format!("无法读取照片文件: {e}"), false),
-    };
-    if meta.len() > MAX_PHOTO_SIZE {
-        return failed_decryption(
-            format!(
-                "文件超过 25MB 解密上限 ({:.1} MB)",
-                meta.len() as f64 / (1024.0 * 1024.0)
-            ),
-            false,
-        );
-    }
-    let file_bytes = match fs::read(file_path) {
-        Ok(b) => b,
-        Err(e) => return failed_decryption(format!("读取照片内容失败: {e}"), false),
+    let (tail_bytes, file_len, is_full) = match read_photo_tail_bytes(file_path, TAIL_READ_BYTES) {
+        Ok(res) => res,
+        Err(msg) => return failed_decryption(msg, false),
     };
 
-    let ciphertext = match extract_jpeg_ciphertext(&file_bytes) {
-        Ok(ct) => ct,
-        Err(CodecError::NoPayload) => {
-            return failed_decryption("这张图片没有保存拍摄参数（可能是普通截图或已被压缩）".to_string(), true);
+    let mut ciphertexts = extract_jpeg_ciphertext_candidates(&tail_bytes);
+    if ciphertexts.is_empty() && !is_full && file_len <= MAX_FULL_READ_BYTES {
+        match fs::read(file_path) {
+            Ok(full_bytes) => ciphertexts = extract_jpeg_ciphertext_candidates(&full_bytes),
+            Err(e) => return failed_decryption(format!("读取照片内容失败: {e}"), false),
         }
-        Err(e) => return failed_decryption(e.to_string(), false),
-    };
+    }
+
+    if ciphertexts.is_empty() {
+        return failed_decryption("这张图片没有保存拍摄参数（可能是普通截图或已被压缩）".to_string(), true);
+    }
 
     let mut attempts: Vec<Option<String>> = Vec::new();
     let mut push_unique = |val: Option<String>| {
@@ -699,18 +1029,33 @@ pub fn decode_photo_file(file_path: &str, uid: Option<String>, candidate_uids: V
     };
 
     push_unique(uid);
-    push_unique(extract_uid_from_path(file_path));
+    for path_uid in extract_uids_from_path(file_path) {
+        push_unique(Some(path_uid));
+    }
     for c in candidate_uids {
         push_unique(Some(c));
     }
     push_unique(None);
 
     let mut last_err = CodecError::WrongKey;
-    for attempt in attempts {
-        match decode_ciphertext_with_uid(&ciphertext, attempt.as_deref()) {
-            Ok(res) => return res,
-            Err(e) => last_err = e,
+    let mut best_degraded: Option<PhotoDecryptionResult> = None;
+
+    for ciphertext in &ciphertexts {
+        for attempt in &attempts {
+            match decode_ciphertext_with_uid(ciphertext, attempt.as_deref()) {
+                Ok(DecodeOutcome::Parsed(res)) => return res,
+                Ok(DecodeOutcome::Degraded(res)) => {
+                    if best_degraded.is_none() {
+                        best_degraded = Some(res);
+                    }
+                }
+                Err(e) => last_err = e,
+            }
         }
+    }
+
+    if let Some(degraded) = best_degraded {
+        return degraded;
     }
 
     failed_decryption(
@@ -791,5 +1136,121 @@ mod tests {
         assert_eq!(v["patternData"]["1000600001"], 0);
         assert_eq!(v["patternData"]["1000610002"], 1);
         assert!(v["empty"].as_object().unwrap().is_empty());
+    }
+
+    #[test]
+    fn normalize_id_maps_preserves_strings_and_supports_nested_and_typed_values() {
+        let raw =
+            r#"{"note":"literal [:1:2] in string","typed":[:101:"hello,[:3:4]",102:true,103:[1,2],104:[:201:3.5]]}"#;
+        let normalized = normalize_id_maps(raw);
+        let v: Value = serde_json::from_str(&normalized).unwrap();
+        assert_eq!(v["note"], "literal [:1:2] in string");
+        assert_eq!(v["typed"]["101"], "hello,[:3:4]");
+        assert_eq!(v["typed"]["102"], true);
+        assert_eq!(v["typed"]["103"][1], 2);
+        assert_eq!(v["typed"]["104"]["201"], 3.5);
+    }
+
+    #[test]
+    fn camera_params_forward_compatible_beyond_v3_length() {
+        // 48 位数组（模拟未来 v4+ 在 v3 44 位基础上追加新字段），且大喵标记位为 1
+        let future_v4 = r#"[0,1,0,0,0,0,0,0,0,0,0,0,0,0,50,4,0,"DirectionLight_L",0.6,0.1,1.6,0.5,0.9,0.2,1.275,0.1,0.05,-0.1,0.1,"Fresh_001",0.7,1,9001,0.25,0.5,0.1,0.5,1,0,1,8801,0.75,0,1.25,"extra1",99,true,null]"#;
+        let cam = parse_camera_params_text(future_v4, None).unwrap();
+        assert_eq!(cam.camera_version, "v3+");
+        assert!((cam.focal_length - 50.0).abs() < 1e-6);
+        assert!(cam.portrait_mode);
+        let momo = cam.momo_action.expect("v3+ should still preserve momo_action");
+        assert_eq!(momo.pose_id, 9001.0);
+        assert_eq!(momo.pose_time, Some(1.25));
+        assert!((momo.rotate_momo - 90.0).abs() < 1e-6);
+        let pose = cam.nikki_pose_info.expect("v3+ should still preserve nikki_pose_info");
+        assert_eq!(pose.pose_id, 8801.0);
+        assert_eq!(pose.playing_percent, Some(0.75));
+    }
+
+    #[test]
+    fn ast_camera_extraction_handles_whitespace_case_and_plaintext_array() {
+        let uid = "100000001";
+        let sample_cipher = encrypt_camera_plain(SYNTHETIC_CAMERA_PLAIN);
+
+        // 带缩进空格与 snake_case 命名的 JSON
+        let pretty_json = format!(
+            "{{\n  \"social_photo\": {{\n    \"weather_type\": 3,\n    \"camera_params\": \"{}\"\n  }}\n}}",
+            sample_cipher
+        );
+        let ct = Aes256::new(&uid_key(uid)).encrypt_ecb_zero_padded(pretty_json.as_bytes());
+        let outcome = decode_ciphertext_with_uid(&ct, Some(uid)).unwrap();
+        let DecodeOutcome::Parsed(res) = outcome else {
+            panic!("expected parsed outcome");
+        };
+        assert!(res.has_params);
+        assert!(res.camera.is_some());
+        assert_eq!(res.photography.as_ref().and_then(|p| p.weather), Some(3));
+
+        // cameraParams 直接存储明文数组
+        let plaintext_json = format!(r#"{{"SocialPhoto":{{"cameraParams":{SYNTHETIC_CAMERA_PLAIN}}}}}"#);
+        let ct2 = Aes256::new(&uid_key(uid)).encrypt_ecb_zero_padded(plaintext_json.as_bytes());
+        let DecodeOutcome::Parsed(res2) = decode_ciphertext_with_uid(&ct2, Some(uid)).unwrap() else {
+            panic!("expected parsed outcome for plaintext camera array");
+        };
+        assert!(res2.camera.is_some());
+        assert_eq!(res2.camera.as_ref().unwrap().camera_version, "v1");
+    }
+
+    #[test]
+    fn degraded_json_preserves_matched_uid_and_raw_payload_instead_of_wrong_key() {
+        let uid = "100000001";
+        let future_non_json = r#"{"SocialPhoto":<unsupported-future-syntax>}"#;
+        let ct = Aes256::new(&uid_key(uid)).encrypt_ecb_zero_padded(future_non_json.as_bytes());
+        let mut fake_jpg = b"\xFF\xD8fake-jpeg\xFF\xD9".to_vec();
+        fake_jpg.extend_from_slice(b64_encode(&ct).as_bytes());
+        fake_jpg.extend_from_slice(b"\xFF\xD9");
+
+        let tmp = std::env::temp_dir().join("nikki_test_degraded.jpg");
+        fs::write(&tmp, &fake_jpg).unwrap();
+        let res = decode_photo_file(tmp.to_str().unwrap(), Some(uid.to_string()), vec![]);
+        let _ = fs::remove_file(&tmp);
+
+        assert!(!res.has_params);
+        assert!(!res.not_contained);
+        assert_eq!(res.matched_uid.as_deref(), Some(uid));
+        assert_eq!(res.raw_photo_json.as_deref(), Some(future_non_json));
+        assert!(res.error.as_deref().is_some_and(|e| e.contains("新版本")));
+    }
+
+    #[test]
+    fn extract_uids_from_path_prioritizes_known_parent_over_date_dir() {
+        let path = "/Users/player/20261215/X6Game/Saved/GamePlayPhotos/100000001/NikkiPhotos_HighQuality/photo.jpg";
+        let uids = extract_uids_from_path(path);
+        assert_eq!(uids, vec!["100000001".to_string(), "20261215".to_string()]);
+        assert_eq!(extract_uid_from_path(path).as_deref(), Some("100000001"));
+    }
+
+    #[test]
+    fn tail_read_decodes_large_photo_exceeding_tail_window() {
+        let uid = "100000001";
+        let sample_cipher = encrypt_camera_plain(SYNTHETIC_CAMERA_PLAIN);
+        let payload_json = format!(
+            r#"{{"SocialPhoto":{{"WeatherType":1,"CameraParams":"{}"}}}}"#,
+            sample_cipher
+        );
+        let ct = Aes256::new(&uid_key(uid)).encrypt_ecb_zero_padded(payload_json.as_bytes());
+
+        // 构造超过 2 MiB 的模拟 JPEG，验证 read_photo_tail_bytes 走 SeekFrom::End 尾部读取路径
+        let mut large_jpg = vec![0xAAu8; (TAIL_READ_BYTES as usize) + 64 * 1024];
+        large_jpg[0] = 0xFF;
+        large_jpg[1] = 0xD8;
+        large_jpg.extend_from_slice(&[0xFF, 0xD9]);
+        large_jpg.extend_from_slice(b64_encode(&ct).as_bytes());
+        large_jpg.extend_from_slice(&[0xFF, 0xD9]);
+
+        let tmp = std::env::temp_dir().join("nikki_test_large_tail.jpg");
+        fs::write(&tmp, &large_jpg).unwrap();
+        let res = decode_photo_file(tmp.to_str().unwrap(), Some(uid.to_string()), vec![]);
+        let _ = fs::remove_file(&tmp);
+
+        assert!(res.has_params, "large tail photo should decode: {:?}", res.error);
+        assert_eq!(res.matched_uid.as_deref(), Some(uid));
+        assert!(res.camera.is_some());
     }
 }

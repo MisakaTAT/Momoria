@@ -197,7 +197,7 @@ fn is_media_ext(ext: &str) -> (bool, bool) {
     }
 }
 
-fn is_numeric_uid(name: &str) -> bool {
+pub fn is_numeric_uid(name: &str) -> bool {
     name.len() >= 5 && name.len() <= 20 && name.chars().all(|c| c.is_ascii_digit())
 }
 
@@ -255,12 +255,26 @@ pub fn resolve_game_root(input: &Path) -> Option<PathBuf> {
 
 pub fn discover_uids(game_root: &Path) -> Vec<String> {
     let mut uids = BTreeSet::new();
-    let probe_dirs = [
-        game_root.join("X6Game").join("Saved").join("GamePlayPhotos"),
-        game_root.join("X6Game").join("Saved").join("DIY"),
-        game_root.join("X6Game").join("Saved").join("CustomAvatar"),
-        game_root.join("X6Game").join("Saved").join("CustomCard"),
-    ];
+    let mut probe_dirs = BTreeSet::new();
+    for spec in ALBUM_SPECS {
+        if !spec.requires_uid {
+            continue;
+        }
+        let mut dir = game_root.to_path_buf();
+        let mut found_placeholder = false;
+        for segment in spec.rel_path.split(['\\', '/']) {
+            if segment == "$uid$" {
+                found_placeholder = true;
+                break;
+            }
+            if !segment.is_empty() {
+                dir.push(segment);
+            }
+        }
+        if found_placeholder {
+            probe_dirs.insert(dir);
+        }
+    }
     for dir in &probe_dirs {
         if let Ok(entries) = fs::read_dir(dir) {
             for entry in entries.flatten() {
@@ -837,5 +851,29 @@ mod tests {
         let missing = std::env::temp_dir().join("momoria_definitely_missing_path_xyz");
         let err = scan_workspace(&missing.to_string_lossy(), None).unwrap_err();
         assert!(err.contains("目录不存在"));
+    }
+
+    #[test]
+    fn discover_uids_scans_all_album_spec_uid_directories() {
+        let root = std::env::temp_dir().join(format!(
+            "momoria_uid_discover_test_{}",
+            std::time::SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let home_board = root
+            .join("X6Game")
+            .join("Saved")
+            .join("CustomHomeBoardPhoto")
+            .join("123456789");
+        let home_tpl = root.join("X6Game").join("Saved").join("HomeTemplate").join("987654321");
+        fs::create_dir_all(&home_board).unwrap();
+        fs::create_dir_all(&home_tpl).unwrap();
+
+        let uids = discover_uids(&root);
+        assert_eq!(uids, vec!["123456789".to_string(), "987654321".to_string()]);
+
+        let _ = fs::remove_dir_all(&root);
     }
 }
