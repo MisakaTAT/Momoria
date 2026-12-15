@@ -127,8 +127,7 @@ pub fn extract_jpeg_ciphertext_candidates(file: &[u8]) -> Vec<Vec<u8>> {
     let mut prev_eoi: Option<usize> = None;
     let mut last_eoi: Option<usize> = None;
 
-    // 策略 1（主路径）：提取位于两个 JPEG EOI 标记（FF D9 ... FF D9）之间的 Base64 密文，
-    // 从右向左扫描以跳过内嵌 EXIF 缩略图的 EOI 标记。
+    // 优先提取相邻 EOI（FF D9）之间的密文，从右向左扫描以跳过 EXIF 缩略图
     while let Some(pos) = file[..right].windows(2).rposition(|w| w == JPEG_EOI) {
         if last_eoi.is_none() {
             last_eoi = Some(pos);
@@ -146,8 +145,7 @@ pub fn extract_jpeg_ciphertext_candidates(file: &[u8]) -> Vec<Vec<u8>> {
         right = pos;
     }
 
-    // 策略 2（回退路径）：提取最后一个 EOI 标记之后直到文件末尾（EOF）的 Base64 密文，
-    // 兼容后续游戏版本可能去掉末尾冗余 FF D9 标记的情况。
+    // 回退：提取最后一个 EOI 至文件末尾的密文
     if let Some(last) = last_eoi {
         let tail = &file[last + 2..];
         let trimmed_tail = match tail.iter().rposition(|&b| b != 0) {
@@ -276,20 +274,18 @@ mod tests {
         let ct = Aes256::new(&uid_key(uid)).encrypt_ecb_zero_padded(plain.as_bytes());
         let b64 = b64_encode(&ct);
 
-        // 场景 A：密文后没有末尾 FF D9 标记（密文直接延续到 EOF）
         let mut eof_only = b"\xFF\xD8main-image\xFF\xD9".to_vec();
         eof_only.extend_from_slice(b64.as_bytes());
         let extracted = extract_jpeg_ciphertext(&eof_only).unwrap();
         assert_eq!(decrypt_jpeg_ciphertext(&extracted, &uid_key(uid)).unwrap(), plain);
 
-        // 场景 B：双 EOI 后附带 64 位十六进制哈希（该哈希本身恰好也是合法且 16 字节对齐的 Base64）
+        // 双 EOI 后附 64 位十六进制哈希（同样满足 Base64 对齐），应优先取双 EOI 间密文
         let mut with_hex_hash = b"\xFF\xD8main-image\xFF\xD9".to_vec();
         with_hex_hash.extend_from_slice(b64.as_bytes());
         with_hex_hash.extend_from_slice(b"\xFF\xD9");
         with_hex_hash.extend_from_slice(b"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef");
         let candidates = extract_jpeg_ciphertext_candidates(&with_hex_hash);
         assert!(candidates.len() >= 2);
-        // 优先候选必须是双 EOI 夹带的真实密文，而不是末尾的十六进制哈希
         assert_eq!(decrypt_jpeg_ciphertext(&candidates[0], &uid_key(uid)).unwrap(), plain);
     }
 }

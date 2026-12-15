@@ -27,6 +27,7 @@ import { runThemeTransition, type ThemePreference } from '@/app/theme'
 import { clearThumbnailCache, getThumbnailCacheStats, revealInExplorer } from '@/features/album/api/album-api'
 import type { GalleryLayout } from '@/features/album/ui/photo-grid'
 import { useAppUpdate } from '@/features/album/model/use-app-update'
+import { formatMetadataSource, useNikkiMetadata } from '@/features/album/model/use-nikki-metadata'
 import { clearHistogramCache } from '@/features/album/model/histogram-cache'
 import type { SortMode } from '@/features/album/ui/top-hud'
 import type { LanShareController } from '@/features/lan-share/model/use-lan-share'
@@ -224,6 +225,7 @@ export const SettingsDialog: React.FC<SettingsDialogProps> = ({
   lan,
 }) => {
   const update = useAppUpdate()
+  const metadata = useNikkiMetadata()
   const [tab, setTab] = useState<SettingsTab>(initialTab ?? 'general')
 
   useEffect(() => {
@@ -268,6 +270,12 @@ export const SettingsDialog: React.FC<SettingsDialogProps> = ({
     if (!open || tab !== 'cache') return
     void loadCacheStats()
   }, [open, tab, loadCacheStats])
+
+  const reloadMetadata = metadata.reload
+  useEffect(() => {
+    if (!open || tab !== 'update') return
+    void reloadMetadata()
+  }, [open, tab, reloadMetadata])
 
   const refreshLanInfo = lan?.refreshServerInfo
   useEffect(() => {
@@ -668,39 +676,84 @@ export const SettingsDialog: React.FC<SettingsDialogProps> = ({
                 </section>
               </div>
             ) : tab === 'update' ? (
-              <section className="space-y-2.5">
-                <h3 className="px-0.5 text-[11.5px] font-medium text-[var(--ink-3)]">版本信息</h3>
-                <div className="divide-y divide-[var(--border-line)] rounded-[10px] border border-[var(--border-line)] bg-[var(--bg-app)]/40">
-                  <div className="flex items-center justify-between gap-4 px-4 py-3">
-                    <div>
-                      <div className="text-[13px] text-[var(--ink-1)]">当前版本 {appMeta.version}</div>
-                      <p className="mt-0.5 text-[11px] text-[var(--ink-3)]">{update.description}</p>
+              <div className="space-y-6">
+                <section className="space-y-2.5">
+                  <h3 className="px-0.5 text-[11.5px] font-medium text-[var(--ink-3)]">版本信息</h3>
+                  <div className="divide-y divide-[var(--border-line)] rounded-[10px] border border-[var(--border-line)] bg-[var(--bg-app)]/40">
+                    <div className="flex items-center justify-between gap-4 px-4 py-3">
+                      <div>
+                        <div className="text-[13px] text-[var(--ink-1)]">当前版本 {appMeta.version}</div>
+                        <p className="mt-0.5 text-[11px] text-[var(--ink-3)]">{update.description}</p>
+                      </div>
+                      <span role="status" className="text-xs text-[var(--ink-2)]">
+                        {update.summary}
+                      </span>
                     </div>
-                    <span role="status" className="text-xs text-[var(--ink-2)]">
-                      {update.summary}
-                    </span>
+                    <div className="flex items-center justify-between gap-4 px-4 py-3">
+                      <div className="text-[13px] text-[var(--ink-1)]">检查更新</div>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant={update.available ? 'primary' : 'secondary'}
+                        disabled={update.disabled}
+                        onClick={() => void update.run()}
+                      >
+                        {update.busy ? (
+                          <Loader2 className="size-3.5 animate-spin" />
+                        ) : update.available ? (
+                          <Download className="size-3.5" />
+                        ) : (
+                          <RefreshCw className="size-3.5" />
+                        )}
+                        {update.actionLabel}
+                      </Button>
+                    </div>
                   </div>
-                  <div className="flex items-center justify-between gap-4 px-4 py-3">
-                    <div className="text-[13px] text-[var(--ink-1)]">检查更新</div>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant={update.available ? 'primary' : 'secondary'}
-                      disabled={update.disabled}
-                      onClick={() => void update.run()}
-                    >
-                      {update.busy ? (
-                        <Loader2 className="size-3.5 animate-spin" />
-                      ) : update.available ? (
-                        <Download className="size-3.5" />
-                      ) : (
-                        <RefreshCw className="size-3.5" />
-                      )}
-                      {update.actionLabel}
-                    </Button>
+                </section>
+
+                <section className="space-y-2.5">
+                  <h3 className="px-0.5 text-[11.5px] font-medium text-[var(--ink-3)]">游戏数据规则</h3>
+                  <div className="divide-y divide-[var(--border-line)] rounded-[10px] border border-[var(--border-line)] bg-[var(--bg-app)]/40">
+                    <div className="flex items-center justify-between gap-4 px-4 py-3">
+                      <div>
+                        <div className="text-[13px] text-[var(--ink-1)]">
+                          规则版本 {metadata.snapshot?.dataVersion ?? '—'}
+                        </div>
+                        <p className="mt-0.5 text-[11px] text-[var(--ink-3)]">
+                          {metadata.snapshot
+                            ? `已收录 ${metadata.snapshot.albumCount} 个相册目录 · ${metadata.snapshot.filterCount} 款滤镜 · ${metadata.snapshot.lightCount} 种打光，支持免重装热更新`
+                            : '包含游戏相册目录、滤镜打光天气字典及服饰映射规则'}
+                        </p>
+                      </div>
+                      <span className="shrink-0 text-xs text-[var(--ink-2)]">
+                        {formatMetadataSource(metadata.snapshot?.source)}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-4 px-4 py-3">
+                      <div className="min-w-0">
+                        <div className="text-[13px] text-[var(--ink-1)]">同步最新规则</div>
+                        {metadata.lastMessage && (
+                          <p className="mt-0.5 truncate text-[11px] text-[var(--ink-3)]">{metadata.lastMessage}</p>
+                        )}
+                      </div>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="secondary"
+                        disabled={metadata.refreshing}
+                        onClick={() => void metadata.refresh()}
+                      >
+                        {metadata.refreshing ? (
+                          <Loader2 className="size-3.5 animate-spin" />
+                        ) : (
+                          <RefreshCw className="size-3.5" />
+                        )}
+                        {metadata.refreshing ? '同步中…' : '同步规则'}
+                      </Button>
+                    </div>
                   </div>
-                </div>
-              </section>
+                </section>
+              </div>
             ) : (
               <div className="flex h-full flex-col justify-between gap-5">
                 <div className="space-y-5">

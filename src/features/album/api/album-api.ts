@@ -5,8 +5,10 @@ import {
   type BatchOpResult,
   type ClearThumbnailCacheResult,
   type GameRootInfo,
+  type NikkiMetadataSnapshot,
   type PhotoDecryptionResult,
   type PhotoItem,
+  type RefreshNikkiMetadataResult,
   type ScanWorkspaceResult,
   type ThumbnailCacheStats,
 } from '@/types/app-bindings'
@@ -93,4 +95,12 @@ export async function getThumbnailCacheStats(): Promise<ThumbnailCacheStats> {
 
 export async function clearThumbnailCache(): Promise<ClearThumbnailCacheResult> {
   return commands.clearThumbnailCache()
+}
+
+export async function getNikkiMetadata(): Promise<NikkiMetadataSnapshot> {
+  return commands.getNikkiMetadata()
+}
+
+export async function refreshNikkiMetadata(): Promise<RefreshNikkiMetadataResult> {
+  return commands.refreshNikkiMetadata()
 }

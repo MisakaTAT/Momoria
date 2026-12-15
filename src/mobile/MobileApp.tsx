@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Loader2 } from 'lucide-react'
 import {
   fetchMobileInfo,
+  fetchMobileMetadata,
   fetchMobileShare,
   resolveInitialShareId,
   resolveSessionToken,
@@ -13,6 +14,7 @@ import {
 import { MobileGalleryView } from '@/mobile/ui/mobile-gallery-view'
 import { MobilePhotoViewer } from '@/mobile/ui/mobile-photo-viewer'
 import { MobileShareView } from '@/mobile/ui/mobile-share-view'
+import { applyNikkiDict } from '@/shared/lib/nikki-dict'
 
 type ScreenMode = 'boot' | 'unauthorized' | 'error' | 'share-single' | 'share-batch' | 'gallery'
 
@@ -48,6 +50,7 @@ export default function MobileApp() {
     const boot = async () => {
       try {
         const infoPromise = fetchMobileInfo(token)
+        const metadataPromise = fetchMobileMetadata(token).catch(() => null)
         const sharePromise = initialShareId
           ? fetchMobileShare(token, initialShareId).catch((err) => {
               if (err instanceof UnauthorizedError) throw err
@@ -55,9 +58,12 @@ export default function MobileApp() {
             })
           : Promise.resolve(null)
 
-        const [fetchedInfo, fetchedShare] = await Promise.all([infoPromise, sharePromise])
+        const [fetchedInfo, fetchedMeta, fetchedShare] = await Promise.all([infoPromise, metadataPromise, sharePromise])
         if (cancelled) return
 
+        if (fetchedMeta?.dict) {
+          applyNikkiDict(fetchedMeta.dict)
+        }
         setInfo(fetchedInfo)
         setShare(fetchedShare)
 

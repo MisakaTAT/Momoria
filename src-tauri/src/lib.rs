@@ -4,8 +4,8 @@ pub mod services;
 
 #[cfg(debug_assertions)]
 use specta_typescript::Typescript;
-use tauri::Manager;
 use tauri::http::{Response, StatusCode, header};
+use tauri::{Emitter, Manager};
 use tauri_specta::{Builder, ErrorHandlingMode, collect_commands};
 
 fn build_specta() -> Builder<tauri::Wry> {
@@ -32,6 +32,8 @@ fn build_specta() -> Builder<tauri::Wry> {
             commands::lan::sync_lan_workspace,
             commands::lan::create_lan_share,
             commands::lan::rotate_lan_token,
+            commands::metadata::get_nikki_metadata,
+            commands::metadata::refresh_nikki_metadata,
         ])
 }
 
@@ -60,6 +62,16 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
+            let data_dir = app.path().app_data_dir().ok();
+            services::metadata::init(data_dir);
+            let bg_handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                let result = services::metadata::refresh_from_remote().await;
+                if result.status == "updated" {
+                    let _ = bg_handle.emit("nikki-metadata-updated", &result.snapshot);
+                }
+            });
+
             let cache_root = app.path().app_cache_dir().ok();
             let lan_hub = services::lan::state::LanHub::new(cache_root);
             app.manage(lan_hub);

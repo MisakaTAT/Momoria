@@ -28,6 +28,8 @@ import {
   formatLight,
   formatTimestamp,
   formatWeather,
+  formatWorld,
+  useNikkiDictVersion,
 } from '@/shared/lib/nikki-dict'
 import { cn } from '@/shared/lib/utils'
 import { Button } from '@/shared/ui/button'
@@ -175,6 +177,7 @@ export const PhotoInspector: React.FC<PhotoInspectorProps> = ({
   onReveal,
   onCopyText,
 }) => {
+  useNikkiDictVersion()
   const [renderedPhoto, setRenderedPhoto] = useState<PhotoItem | null>(photo)
   const [renderedIndex, setRenderedIndex] = useState(currentIndex)
   const [renderedDecryption, setRenderedDecryption] = useState<PhotoDecryptionResult | null>(decryption)
@@ -649,7 +652,7 @@ export const PhotoInspector: React.FC<PhotoInspectorProps> = ({
                             <span className="font-mono text-[11px] text-[var(--ink-1)]">
                               {(scene.location.pos.x ?? 0).toFixed(0)}, {(scene.location.pos.y ?? 0).toFixed(0)},{' '}
                               {(scene.location.pos.z ?? 0).toFixed(0)}
-                              {scene.location.worldId ? ` (W${scene.location.worldId})` : ''}
+                              {scene.location.worldId ? ` (${formatWorld(scene.location.worldId)})` : ''}
                             </span>
                           </div>
                         )}

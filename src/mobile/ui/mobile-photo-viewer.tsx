@@ -8,6 +8,7 @@ import {
   formatLight,
   formatTimestamp,
   formatWeather,
+  useNikkiDictVersion,
 } from '@/shared/lib/nikki-dict'
 import { cn } from '@/shared/lib/utils'
 import type { PhotoDecryptionResult } from '@/types/app-bindings'
@@ -29,6 +30,7 @@ export const MobilePhotoViewer: React.FC<MobilePhotoViewerProps> = ({
   backLabel,
   onBack,
 }) => {
+  useNikkiDictVersion()
   const safeIndex = Math.max(0, Math.min(index, photos.length - 1))
   const photo = photos[safeIndex]
   const [rawLoaded, setRawLoaded] = useState(false)

@@ -1,193 +1,10 @@
 use crate::dto::album::{AlbumSummary, GameRootInfo, PhotoItem, ScanWorkspaceResult};
+use crate::services::metadata::{self, ResolvedAlbumSpec};
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::time::UNIX_EPOCH;
 use walkdir::WalkDir;
-
-struct AlbumSpec {
-    id: &'static str,
-    name: &'static str,
-    category: &'static str,
-    rel_path: &'static str,
-    requires_uid: bool,
-    supports_backup: bool,
-    supports_decryption: bool,
-    max_depth: usize,
-}
-
-const ALBUM_SPECS: &[AlbumSpec] = &[
-    AlbumSpec {
-        id: "nikkiPhotosHighQuality",
-        name: "暖暖相册 (高清)",
-        category: "primary",
-        rel_path: r"X6Game\Saved\GamePlayPhotos\$uid$\NikkiPhotos_HighQuality",
-        requires_uid: true,
-        supports_backup: true,
-        supports_decryption: true,
-        max_depth: 1,
-    },
-    AlbumSpec {
-        id: "screenShot",
-        name: "游戏截图",
-        category: "primary",
-        rel_path: r"X6Game\ScreenShot",
-        requires_uid: false,
-        supports_backup: false,
-        supports_decryption: true,
-        max_depth: 1,
-    },
-    AlbumSpec {
-        id: "clockInPhoto",
-        name: "世界巡游",
-        category: "primary",
-        rel_path: r"X6Game\Saved\GamePlayPhotos\$uid$\ClockInPhoto",
-        requires_uid: true,
-        supports_backup: false,
-        supports_decryption: true,
-        max_depth: 1,
-    },
-    AlbumSpec {
-        id: "magazinePhotos",
-        name: "旅行手账",
-        category: "primary",
-        rel_path: r"X6Game\Saved\GamePlayPhotos\$uid$\MagazinePhotos",
-        requires_uid: true,
-        supports_backup: false,
-        supports_decryption: true,
-        max_depth: 1,
-    },
-    AlbumSpec {
-        id: "collageHighQuality",
-        name: "趣拼海报",
-        category: "primary",
-        rel_path: r"X6Game\Saved\GamePlayPhotos\$uid$\Collage\HighQuality",
-        requires_uid: true,
-        supports_backup: false,
-        supports_decryption: true,
-        max_depth: 1,
-    },
-    AlbumSpec {
-        id: "collageCollagePhoto",
-        name: "趣拼海报原图",
-        category: "secondary",
-        rel_path: r"X6Game\Saved\GamePlayPhotos\$uid$\Collage\CollagePhoto",
-        requires_uid: true,
-        supports_backup: false,
-        supports_decryption: true,
-        max_depth: 1,
-    },
-    AlbumSpec {
-        id: "diy",
-        name: "星绘图册 (DIY)",
-        category: "primary",
-        rel_path: r"X6Game\Saved\DIY\$uid$",
-        requires_uid: true,
-        supports_backup: false,
-        supports_decryption: true,
-        max_depth: 1,
-    },
-    AlbumSpec {
-        id: "cloudPhotos",
-        name: "云端留影缓存",
-        category: "secondary",
-        rel_path: r"X6Game\Saved\GamePlayPhotos\$uid$\CloudPhotos",
-        requires_uid: true,
-        supports_backup: false,
-        supports_decryption: true,
-        max_depth: 2,
-    },
-    AlbumSpec {
-        id: "customAvatar",
-        name: "自定义头像",
-        category: "secondary",
-        rel_path: r"X6Game\Saved\CustomAvatar\$uid$",
-        requires_uid: true,
-        supports_backup: false,
-        supports_decryption: true,
-        max_depth: 1,
-    },
-    AlbumSpec {
-        id: "customCard",
-        name: "自定义名片",
-        category: "secondary",
-        rel_path: r"X6Game\Saved\CustomCard\$uid$",
-        requires_uid: true,
-        supports_backup: false,
-        supports_decryption: true,
-        max_depth: 1,
-    },
-    AlbumSpec {
-        id: "customHomeBoardPhoto",
-        name: "家园路牌封面",
-        category: "secondary",
-        rel_path: r"X6Game\Saved\CustomHomeBoardPhoto\$uid$",
-        requires_uid: true,
-        supports_backup: false,
-        supports_decryption: true,
-        max_depth: 1,
-    },
-    AlbumSpec {
-        id: "homeTemplatePhoto",
-        name: "家园方案封面",
-        category: "secondary",
-        rel_path: r"X6Game\Saved\HomeTemplate\$uid$",
-        requires_uid: true,
-        supports_backup: false,
-        supports_decryption: true,
-        max_depth: 1,
-    },
-    AlbumSpec {
-        id: "plantDyeing",
-        name: "花草拓拓拓",
-        category: "secondary",
-        rel_path: r"X6Game\Saved\PlantDyeing",
-        requires_uid: false,
-        supports_backup: false,
-        supports_decryption: true,
-        max_depth: 1,
-    },
-    AlbumSpec {
-        id: "xSdkQrCode",
-        name: "分享二维码",
-        category: "secondary",
-        rel_path: r"X6Game\Saved\XSdkQrCode",
-        requires_uid: false,
-        supports_backup: false,
-        supports_decryption: false,
-        max_depth: 1,
-    },
-    AlbumSpec {
-        id: "nikkiPhotosLowQuality",
-        name: "暖暖相册 (缩略图)",
-        category: "cache",
-        rel_path: r"X6Game\Saved\GamePlayPhotos\$uid$\NikkiPhotos_LowQuality",
-        requires_uid: true,
-        supports_backup: false,
-        supports_decryption: false,
-        max_depth: 1,
-    },
-    AlbumSpec {
-        id: "backupNikkiPhotos",
-        name: "已移出备份",
-        category: "system",
-        rel_path: r"X6Game\Saved\GamePlayPhotos\$uid$\Momoria_Backup",
-        requires_uid: true,
-        supports_backup: true,
-        supports_decryption: true,
-        max_depth: 1,
-    },
-    AlbumSpec {
-        id: "recycleBin",
-        name: "相册回收站",
-        category: "system",
-        rel_path: r"X6Game\Momoria_RecycleBin",
-        requires_uid: false,
-        supports_backup: false,
-        supports_decryption: true,
-        max_depth: 5,
-    },
-];
 
 fn is_media_ext(ext: &str) -> (bool, bool) {
     match ext.to_ascii_lowercase().as_str() {
@@ -256,23 +73,25 @@ pub fn resolve_game_root(input: &Path) -> Option<PathBuf> {
 pub fn discover_uids(game_root: &Path) -> Vec<String> {
     let mut uids = BTreeSet::new();
     let mut probe_dirs = BTreeSet::new();
-    for spec in ALBUM_SPECS {
+    for spec in metadata::active_album_specs() {
         if !spec.requires_uid {
             continue;
         }
-        let mut dir = game_root.to_path_buf();
-        let mut found_placeholder = false;
-        for segment in spec.rel_path.split(['\\', '/']) {
-            if segment == "$uid$" {
-                found_placeholder = true;
-                break;
+        for rel_path in &spec.rel_paths {
+            let mut dir = game_root.to_path_buf();
+            let mut found_placeholder = false;
+            for segment in rel_path.split(['\\', '/']) {
+                if segment == "$uid$" {
+                    found_placeholder = true;
+                    break;
+                }
+                if !segment.is_empty() {
+                    dir.push(segment);
+                }
             }
-            if !segment.is_empty() {
-                dir.push(segment);
+            if found_placeholder {
+                probe_dirs.insert(dir);
             }
-        }
-        if found_placeholder {
-            probe_dirs.insert(dir);
         }
     }
     for dir in &probe_dirs {
@@ -532,12 +351,12 @@ fn count_media_files(dir: &Path, max_depth: usize, skip_paired_recycled_low: boo
     count
 }
 
-fn resolve_album_dir(game_root: &Path, spec: &AlbumSpec, uid: Option<&str>) -> Option<PathBuf> {
-    let raw_rel = if spec.requires_uid {
+fn build_path_from_rel(game_root: &Path, rel_path: &str, uid: Option<&str>, requires_uid: bool) -> Option<PathBuf> {
+    let raw_rel = if requires_uid {
         let u = uid?;
-        spec.rel_path.replace("$uid$", u)
+        rel_path.replace("$uid$", u)
     } else {
-        spec.rel_path.to_string()
+        rel_path.to_string()
     };
     let mut path = game_root.to_path_buf();
     for segment in raw_rel.split(['\\', '/']) {
@@ -545,22 +364,33 @@ fn resolve_album_dir(game_root: &Path, spec: &AlbumSpec, uid: Option<&str>) -> O
             path.push(segment);
         }
     }
-    if spec.id == "screenShot" && !path.is_dir() {
-        let alt = game_root.join("X6Game").join("Saved").join("ScreenShot");
-        if alt.is_dir() {
-            return Some(alt);
-        }
-    }
     Some(path)
 }
 
+fn resolve_album_dir(game_root: &Path, spec: &ResolvedAlbumSpec, uid: Option<&str>) -> Option<PathBuf> {
+    let mut first_candidate = None;
+    for rel in &spec.rel_paths {
+        let cand = build_path_from_rel(game_root, rel, uid, spec.requires_uid)?;
+        if cand.is_dir() {
+            return Some(cand);
+        }
+        if first_candidate.is_none() {
+            first_candidate = Some(cand);
+        }
+    }
+    first_candidate
+}
+
 pub fn album_requires_uid(album_id: &str) -> Option<bool> {
-    ALBUM_SPECS.iter().find(|s| s.id == album_id).map(|s| s.requires_uid)
+    metadata::active_album_specs()
+        .into_iter()
+        .find(|s| s.id == album_id)
+        .map(|s| s.requires_uid)
 }
 
 pub fn resolve_album_dir_by_id(game_root: &Path, album_id: &str, uid: Option<&str>) -> Option<PathBuf> {
-    let spec = ALBUM_SPECS.iter().find(|s| s.id == album_id)?;
-    resolve_album_dir(game_root, spec, uid)
+    let spec = metadata::active_album_specs().into_iter().find(|s| s.id == album_id)?;
+    resolve_album_dir(game_root, &spec, uid)
 }
 
 pub fn scan_workspace(root_input: &str, requested_uid: Option<String>) -> Result<ScanWorkspaceResult, String> {
@@ -588,8 +418,8 @@ pub fn scan_workspace(root_input: &str, requested_uid: Option<String>) -> Result
         let mut albums = Vec::new();
         let mut total_photos = 0u32;
 
-        for spec in ALBUM_SPECS {
-            let dir_opt = resolve_album_dir(&game_root, spec, active_uid.as_deref());
+        for spec in metadata::active_album_specs() {
+            let dir_opt = resolve_album_dir(&game_root, &spec, active_uid.as_deref());
             let (dir_str, exists, count) = match dir_opt {
                 Some(d) => {
                     let ex = d.is_dir();
@@ -608,9 +438,9 @@ pub fn scan_workspace(root_input: &str, requested_uid: Option<String>) -> Result
             }
 
             albums.push(AlbumSummary {
-                id: spec.id.to_string(),
-                name: spec.name.to_string(),
-                category: spec.category.to_string(),
+                id: spec.id,
+                name: spec.name,
+                category: spec.category,
                 requires_uid: spec.requires_uid,
                 supports_backup: spec.supports_backup,
                 supports_decryption: spec.supports_decryption,
@@ -666,11 +496,11 @@ fn read_image_dimensions(path: &Path) -> (u32, u32) {
 
 fn resolve_paired_low_quality_dir(dir: &Path, album_id: &str) -> Option<PathBuf> {
     let parent = dir.parent()?;
-    let candidate = match album_id {
-        "nikkiPhotosHighQuality" => parent.join("NikkiPhotos_LowQuality"),
-        "collageHighQuality" => parent.join("LowQuality"),
-        _ => return None,
-    };
+    let low_dir_name = metadata::active_album_specs()
+        .into_iter()
+        .find(|s| s.id == album_id)
+        .and_then(|s| s.paired_low_quality_dir)?;
+    let candidate = parent.join(low_dir_name);
     candidate.is_dir().then_some(candidate)
 }
 
@@ -680,8 +510,8 @@ pub fn list_album_photos(directory: &str, album_id: &str, uid: Option<String>) -
         return Ok(Vec::new());
     }
 
-    let max_depth = ALBUM_SPECS
-        .iter()
+    let max_depth = metadata::active_album_specs()
+        .into_iter()
         .find(|s| s.id == album_id)
         .map(|s| s.max_depth)
         .unwrap_or(4);
@@ -769,7 +599,8 @@ mod tests {
     #[test]
     fn resolve_album_dir_uses_native_path_separators() {
         let root = Path::new("/tmp/fake-nikki");
-        let hq = ALBUM_SPECS.iter().find(|s| s.id == "nikkiPhotosHighQuality").unwrap();
+        let specs = metadata::active_album_specs();
+        let hq = specs.iter().find(|s| s.id == "nikkiPhotosHighQuality").unwrap();
         let resolved = resolve_album_dir(root, hq, Some("100000001")).unwrap();
         assert_eq!(
             resolved,

@@ -6,7 +6,8 @@
     "module": "ESNext",
     "skipLibCheck": true,
     "paths": {
-      "@/*": ["./src/*"]
+      "@/*": ["./src/*"],
+      "@metadata/*": ["./metadata/*"]
     },
     /* Bundler mode */
     "moduleResolution": "bundler",

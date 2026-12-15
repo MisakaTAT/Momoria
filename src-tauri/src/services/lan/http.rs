@@ -1,5 +1,6 @@
 use crate::services::codec::photo::decode_photo_file;
 use crate::services::lan::state::LanHub;
+use crate::services::metadata;
 use crate::services::thumbnail::load_or_generate_thumbnail;
 use axum::Router;
 use axum::body::Body;
@@ -74,6 +75,10 @@ async fn require_token(State(state): State<HttpAppState>, req: Request, next: Ne
         )
             .into_response(),
     }
+}
+
+async fn api_metadata() -> Response {
+    Json(metadata::snapshot()).into_response()
 }
 
 async fn api_info(State(state): State<HttpAppState>) -> Response {
@@ -506,6 +511,7 @@ pub fn build_router(hub: LanHub, app_handle: Option<AppHandle>) -> Router {
 
     let api_routes = Router::new()
         .route("/info", get(api_info))
+        .route("/metadata", get(api_metadata))
         .route("/workspace", get(api_workspace))
         .route("/albums/{album_id}/photos", get(api_album_photos))
         .route("/shares/{share_id}", get(api_share_detail))
@@ -577,6 +583,19 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(res.status(), StatusCode::OK);
+
+        let meta_res = app
+            .clone()
+            .oneshot(
+                HttpRequest::builder()
+                    .uri("/api/metadata")
+                    .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(meta_res.status(), StatusCode::OK);
 
         // Authorized via query param for archive.zip
         let res = app

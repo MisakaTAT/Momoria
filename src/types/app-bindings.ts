@@ -24,6 +24,8 @@ export const commands = {
 	syncLanWorkspace: (rootPath: string | null, activeUid: string | null, uidNicknames: UidNicknameEntry[]) => __TAURI_INVOKE<void>("sync_lan_workspace", { rootPath, activeUid, uidNicknames }),
 	createLanShare: (items: LanShareItemInput[], albumId: string | null, uid: string | null) => __TAURI_INVOKE<CreateLanShareResult>("create_lan_share", { items, albumId, uid }),
 	rotateLanToken: () => __TAURI_INVOKE<LanServerInfo>("rotate_lan_token"),
+	getNikkiMetadata: () => __TAURI_INVOKE<NikkiMetadataSnapshot>("get_nikki_metadata"),
+	refreshNikkiMetadata: () => __TAURI_INVOKE<RefreshNikkiMetadataResult>("refresh_nikki_metadata"),
 };
 
 /* Types */
@@ -165,6 +167,32 @@ export type NamedStrength = {
 	strength: number | null,
 };
 
+export type NikkiDictData = {
+	apertures?: { [key in string]: string },
+	filters?: { [key in string]: string },
+	lights?: { [key in string]: string },
+	weathers?: { [key in string]: string },
+	photoModes?: { [key in string]: string },
+	windIntensities?: { [key in string]: string },
+	windDirections?: { [key in string]: string },
+	clothTypes?: { [key in string]: string },
+	clothStates?: { [key in string]: string },
+	eurekaAttachments?: { [key in string]: string },
+	taskTypes?: { [key in string]: string },
+	worlds?: { [key in string]: string },
+};
+
+export type NikkiMetadataSnapshot = {
+	schemaVersion: number,
+	dataVersion: string,
+	source: string,
+	updatedAtMs: number | null,
+	albumCount: number,
+	filterCount: number,
+	lightCount: number,
+	dict: NikkiDictData,
+};
+
 export type NikkiParams = {
 	giantState: boolean,
 	hidden: boolean,
@@ -226,6 +254,12 @@ export type PhotographyInfo = {
 	windDirection: number | null,
 	photoWall: (number | null)[],
 	tasks: TaskInfo[],
+};
+
+export type RefreshNikkiMetadataResult = {
+	status: string,
+	message: string,
+	snapshot: NikkiMetadataSnapshot,
 };
 
 export type RichCameraParams = {

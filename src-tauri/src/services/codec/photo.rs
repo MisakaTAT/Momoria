@@ -7,6 +7,7 @@ use crate::dto::codec::{
     MultiPlayerInfo, NamedStrength, NikkiParams, NikkiPoseInfo, ObjectParams, PhotoDecryptionResult, PhotographyInfo,
     RichCameraParams, Rot3, TaskInfo, Vec3,
 };
+use crate::services::metadata;
 use crate::services::scanner::is_numeric_uid;
 use serde_json::Value;
 use std::fs::{self, File};
@@ -15,17 +16,7 @@ use std::path::Path;
 
 const TAIL_READ_BYTES: u64 = 2 * 1024 * 1024;
 const MAX_FULL_READ_BYTES: u64 = 64 * 1024 * 1024;
-const MOMO_AXIS_SCALE: f64 = 400.0;
-const MOMO_ROTATE_SCALE: f64 = 180.0;
 const CAMERA_PARAM_KEYS: &[&str] = &["CameraParams", "camera_params", "cameraParams"];
-const KNOWN_UID_PARENT_DIRS: &[&str] = &[
-    "gameplayphotos",
-    "diy",
-    "customavatar",
-    "customcard",
-    "customhomeboardphoto",
-    "hometemplate",
-];
 
 fn failed_decryption(error: String, not_contained: bool) -> PhotoDecryptionResult {
     PhotoDecryptionResult {
@@ -50,22 +41,7 @@ pub fn decompose_cloth_id(raw_id: i64) -> ClothItem {
     let state = ((raw_id / 1_000_000) % 10) as u8;
     let species = ((raw_id / 10_000_000) % 1000) as u16;
 
-    let outfit = if outfit_feature == 9042 && state == 0 {
-        Some(2018)
-    } else if outfit_feature == 304 && state == 7 {
-        Some(3030403)
-    } else {
-        match state {
-            0 => Some(10000 + outfit_feature),
-            2 => Some((10000 + outfit_feature) * 100 + 1),
-            3 => Some((10000 + outfit_feature) * 100 + 2),
-            4 => Some((10000 + outfit_feature) * 100 + 3),
-            5 => Some((10000 + outfit_feature) * 100 + 4),
-            6 | 7 => Some(30000 + outfit_feature),
-            9 => Some(20000 + outfit_feature),
-            _ => None,
-        }
-    };
+    let outfit = metadata::resolve_cloth_outfit(outfit_feature, state);
 
     ClothItem {
         id: raw_id as f64,
@@ -336,25 +312,35 @@ fn is_none_param(v: Option<&Value>) -> bool {
     s.is_empty() || s.eq_ignore_ascii_case("none")
 }
 
-fn parse_momo_disable(arr: &[Value], pose_time: Option<f64>) -> Option<MomoActionParams> {
+fn pick_owned<'a>(obj: &'a Value, keys: &[String]) -> Option<&'a Value> {
+    let map = obj.as_object()?;
+    keys.iter().find_map(|k| map.get(k.as_str()))
+}
+
+fn parse_momo_disable(
+    arr: &[Value],
+    pose_time: Option<f64>,
+    layout: metadata::CameraArrayLayout,
+    scaling: metadata::CameraScaling,
+) -> Option<MomoActionParams> {
     Some(MomoActionParams {
-        pose_id: as_i64_opt(arr.get(32))? as f64,
+        pose_id: as_i64_opt(arr.get(layout.momo_pose_id))? as f64,
         pose_time,
-        horizontal: as_f64_opt(arr.get(33))? * MOMO_AXIS_SCALE,
-        distance: as_f64_opt(arr.get(34))? * MOMO_AXIS_SCALE,
-        height: as_f64_opt(arr.get(35))? * MOMO_AXIS_SCALE,
-        rotate_momo: as_f64_opt(arr.get(36))? * MOMO_ROTATE_SCALE,
-        auto_ground_snap: as_i64_opt(arr.get(37))? == 1,
-        floating_effect: as_i64_opt(arr.get(38))? == 1,
-        pose_with_nikki: as_i64_opt(arr.get(39))? == 1,
+        horizontal: as_f64_opt(arr.get(layout.momo_horizontal))? * scaling.momo_axis_scale,
+        distance: as_f64_opt(arr.get(layout.momo_distance))? * scaling.momo_axis_scale,
+        height: as_f64_opt(arr.get(layout.momo_height))? * scaling.momo_axis_scale,
+        rotate_momo: as_f64_opt(arr.get(layout.momo_rotate))? * scaling.momo_rotate_scale,
+        auto_ground_snap: as_i64_opt(arr.get(layout.momo_auto_ground_snap))? == 1,
+        floating_effect: as_i64_opt(arr.get(layout.momo_floating_effect))? == 1,
+        pose_with_nikki: as_i64_opt(arr.get(layout.momo_pose_with_nikki))? == 1,
     })
 }
 
-fn parse_nikki_pose(arr: &[Value]) -> Option<NikkiPoseInfo> {
+fn parse_nikki_pose(arr: &[Value], layout: metadata::CameraArrayLayout) -> Option<NikkiPoseInfo> {
     Some(NikkiPoseInfo {
-        pose_id: as_i64_opt(arr.get(40))? as f64,
-        playing_percent: as_f64_opt(arr.get(41)),
-        in_idle: as_i64_opt(arr.get(42))? == 1,
+        pose_id: as_i64_opt(arr.get(layout.nikki_pose_id))? as f64,
+        playing_percent: as_f64_opt(arr.get(layout.nikki_pose_playing_percent)),
+        in_idle: as_i64_opt(arr.get(layout.nikki_pose_in_idle))? == 1,
     })
 }
 
@@ -381,73 +367,79 @@ pub fn parse_camera_params_text(text: &str, cipher_code: Option<String>) -> Opti
             .collect()
     };
 
-    if arr.len() < 31 {
+    let layout = metadata::camera_array_layout();
+    if arr.len() < layout.min_base_len {
         return None;
     }
 
-    let filter = (!is_none_param(arr.get(29))).then(|| NamedStrength {
-        id: normalize_param_id(arr.get(29)),
-        strength: as_f64(arr.get(30)),
+    let filter = (!is_none_param(arr.get(layout.filter_id))).then(|| NamedStrength {
+        id: normalize_param_id(arr.get(layout.filter_id)),
+        strength: as_f64(arr.get(layout.filter_strength)),
     });
-    let light = (!is_none_param(arr.get(17))).then(|| NamedStrength {
-        id: normalize_param_id(arr.get(17)),
-        strength: as_f64(arr.get(18)),
+    let light = (!is_none_param(arr.get(layout.light_id))).then(|| NamedStrength {
+        id: normalize_param_id(arr.get(layout.light_id)),
+        strength: as_f64(arr.get(layout.light_strength)),
     });
 
-    let flag = as_i64_opt(arr.get(31));
-    let nikki_pose_info = if arr.len() >= 43 { parse_nikki_pose(&arr) } else { None };
-
-    let momo_action = if arr.len() >= 40 && flag == Some(1) {
-        let pose_time = if arr.len() >= 44 { as_f64_opt(arr.get(43)) } else { None };
-        parse_momo_disable(&arr, pose_time)
+    let scaling = metadata::camera_scaling();
+    let flag = as_i64_opt(arr.get(layout.momo_flag));
+    let nikki_pose_info = if arr.len() >= layout.min_nikki_pose_len {
+        parse_nikki_pose(&arr, layout)
     } else {
         None
     };
 
-    let camera_version = match arr.len() {
-        31 => "v1",
-        32 => {
-            if flag.is_some_and(|f| f != 1) {
-                "v2"
-            } else {
-                "unknown"
-            }
+    let momo_action = if arr.len() >= layout.min_momo_len && flag == Some(1) {
+        let pose_time = if arr.len() >= layout.min_momo_pose_time_len {
+            as_f64_opt(arr.get(layout.momo_pose_time))
+        } else {
+            None
+        };
+        parse_momo_disable(&arr, pose_time, layout, scaling)
+    } else {
+        None
+    };
+
+    let len = arr.len();
+    let camera_version = if len == layout.min_base_len {
+        "v1"
+    } else if len == layout.min_base_len + 1 {
+        if flag.is_some_and(|f| f != 1) { "v2" } else { "unknown" }
+    } else if len == layout.min_momo_len {
+        if momo_action.is_some() {
+            "v2"
+        } else if flag.is_some() {
+            "v2+"
+        } else {
+            "unknown"
         }
-        40 => {
-            if momo_action.is_some() {
-                "v2"
-            } else if flag.is_some() {
-                "v2+"
-            } else {
-                "unknown"
-            }
+    } else if len == layout.min_momo_pose_time_len {
+        if flag.is_some() && (flag != Some(1) || momo_action.is_some()) {
+            "v3"
+        } else {
+            "v3+"
         }
-        44 => {
-            if flag.is_some() && (flag != Some(1) || momo_action.is_some()) {
-                "v3"
-            } else {
-                "v3+"
-            }
-        }
-        n if n > 44 => "v3+",
-        _ => "v2+",
+    } else if len > layout.min_momo_pose_time_len {
+        "v3+"
+    } else {
+        "v2+"
     }
     .to_string();
 
     Some(RichCameraParams {
-        focal_length: as_f64(arr.get(14)),
-        aperture_section: as_i64(arr.get(15)).clamp(0, 255) as u8,
-        brightness: (as_f64(arr.get(22)) - 0.3) / 1.2,
-        exposure: as_f64(arr.get(23)),
-        contrast: (as_f64(arr.get(24)) - 0.55) / 1.45,
-        saturation: as_f64(arr.get(25)),
-        vibrance: as_f64(arr.get(26)) * 2.0,
-        highlights: as_f64(arr.get(27)),
-        shadows: as_f64(arr.get(28)),
-        vignette_intensity: as_f64(arr.get(19)),
-        bloom_intensity: as_f64(arr.get(20)) / 8.0,
-        bloom_threshold: as_f64(arr.get(21)),
-        portrait_mode: as_i64(arr.get(1)) == 1,
+        focal_length: as_f64(arr.get(layout.focal_length)),
+        aperture_section: as_i64(arr.get(layout.aperture_section)).clamp(0, 255) as u8,
+        brightness: (as_f64(arr.get(layout.brightness)) - scaling.brightness_offset) / scaling.brightness_scale,
+        exposure: as_f64(arr.get(layout.exposure)),
+        contrast: (as_f64(arr.get(layout.contrast)) - scaling.contrast_offset) / scaling.contrast_scale,
+        saturation: as_f64(arr.get(layout.saturation)),
+        vibrance: as_f64(arr.get(layout.vibrance)) * scaling.vibrance_scale,
+        highlights: as_f64(arr.get(layout.highlights)),
+        shadows: as_f64(arr.get(layout.shadows)),
+        vignette_intensity: as_f64(arr.get(layout.vignette_intensity)),
+        bloom_intensity: as_f64(arr.get(layout.bloom_intensity)) / scaling.bloom_intensity_divisor,
+        bloom_threshold: as_f64(arr.get(layout.bloom_threshold)),
+        portrait_mode: as_i64(arr.get(layout.portrait_mode)) == 1,
         filter,
         light,
         camera_version,
@@ -542,28 +534,20 @@ fn parse_photography(root: &Value) -> PhotographyInfo {
         .unwrap_or_default();
 
     let mut tasks = Vec::new();
-    if let Some(pz) =
-        pick(root, &["puzzle_game_plugin", "puzzleGamePlugin", "PuzzleGamePlugin"]).filter(|v| v.is_object())
-    {
-        let tag = as_i64(pick(pz, &["tag", "Tag"])) as i32;
-        if tag != -1 && tag != 0 {
-            tasks.push(TaskInfo {
-                task_type: "puzzle".to_string(),
-                tag,
-            });
+    for plugin in metadata::task_plugins() {
+        if let Some(obj) = pick_owned(root, &plugin.keys).filter(|v| v.is_object()) {
+            let tag = if plugin.tag_keys.is_empty() {
+                0
+            } else {
+                as_i64(pick_owned(obj, &plugin.tag_keys)) as i32
+            };
+            if plugin.tag_keys.is_empty() || !plugin.ignore_tags.contains(&tag) {
+                tasks.push(TaskInfo {
+                    task_type: plugin.task_type,
+                    tag,
+                });
+            }
         }
-    }
-    if pick(root, &["risk_photo", "riskPhoto", "RiskPhoto"]).is_some_and(|v| v.is_object()) {
-        tasks.push(TaskInfo {
-            task_type: "risk".to_string(),
-            tag: 0,
-        });
-    }
-    if pick(root, &["interactive_photo", "interactivePhoto", "InteractivePhoto"]).is_some_and(|v| v.is_object()) {
-        tasks.push(TaskInfo {
-            task_type: "interactive".to_string(),
-            tag: 0,
-        });
     }
 
     PhotographyInfo {
@@ -722,8 +706,9 @@ fn merge_rich_camera(mut camera: RichCameraParams, root: &Value) -> RichCameraPa
             as_f64(pick(p, &["camera_actor_loc_z", "cameraActorLocZ", "CameraActorLocZ"])),
         );
         camera.camera_loc = Some(Vec3 { x: cx, y: cy, z: cz });
+        let scaling = metadata::camera_scaling();
         let dist = ((nx - cx).powi(2) + (ny - cy).powi(2) + (nz - cz).powi(2)).sqrt();
-        camera.zoom = -0.0035 * dist + 6.45;
+        camera.zoom = scaling.zoom_slope * dist + scaling.zoom_intercept;
         camera.rotation = as_f64(pick(
             p,
             &["camera_actor_rot_roll", "cameraActorRotRoll", "CameraActorRotRoll"],
@@ -860,7 +845,7 @@ pub fn extract_uids_from_path(path: &str) -> Vec<String> {
         .map(|c| c.as_os_str().to_string_lossy().to_string())
         .collect();
 
-    // 若末尾分段是带扩展名的文件名则排除，仅保留目录段参与 UID 识别。
+    // 排除文件名，仅从目录分段提取 UID
     let dir_end = if components
         .last()
         .is_some_and(|last| last.contains('.') || !is_numeric_uid(last))
@@ -870,6 +855,7 @@ pub fn extract_uids_from_path(path: &str) -> Vec<String> {
         components.len()
     };
 
+    let known_uid_parents = metadata::known_uid_parent_dir_names();
     let mut prioritized = Vec::new();
     let mut others = Vec::new();
 
@@ -879,7 +865,7 @@ pub fn extract_uids_from_path(path: &str) -> Vec<String> {
             continue;
         }
         let parent_is_known = i > 0
-            && KNOWN_UID_PARENT_DIRS
+            && known_uid_parents
                 .iter()
                 .any(|known| components[i - 1].eq_ignore_ascii_case(known));
         if parent_is_known {
@@ -1153,7 +1139,6 @@ mod tests {
 
     #[test]
     fn camera_params_forward_compatible_beyond_v3_length() {
-        // 48 位数组（模拟未来 v4+ 在 v3 44 位基础上追加新字段），且大喵标记位为 1
         let future_v4 = r#"[0,1,0,0,0,0,0,0,0,0,0,0,0,0,50,4,0,"DirectionLight_L",0.6,0.1,1.6,0.5,0.9,0.2,1.275,0.1,0.05,-0.1,0.1,"Fresh_001",0.7,1,9001,0.25,0.5,0.1,0.5,1,0,1,8801,0.75,0,1.25,"extra1",99,true,null]"#;
         let cam = parse_camera_params_text(future_v4, None).unwrap();
         assert_eq!(cam.camera_version, "v3+");
@@ -1173,7 +1158,6 @@ mod tests {
         let uid = "100000001";
         let sample_cipher = encrypt_camera_plain(SYNTHETIC_CAMERA_PLAIN);
 
-        // 带缩进空格与 snake_case 命名的 JSON
         let pretty_json = format!(
             "{{\n  \"social_photo\": {{\n    \"weather_type\": 3,\n    \"camera_params\": \"{}\"\n  }}\n}}",
             sample_cipher
@@ -1187,7 +1171,6 @@ mod tests {
         assert!(res.camera.is_some());
         assert_eq!(res.photography.as_ref().and_then(|p| p.weather), Some(3));
 
-        // cameraParams 直接存储明文数组
         let plaintext_json = format!(r#"{{"SocialPhoto":{{"cameraParams":{SYNTHETIC_CAMERA_PLAIN}}}}}"#);
         let ct2 = Aes256::new(&uid_key(uid)).encrypt_ecb_zero_padded(plaintext_json.as_bytes());
         let DecodeOutcome::Parsed(res2) = decode_ciphertext_with_uid(&ct2, Some(uid)).unwrap() else {
@@ -1236,7 +1219,6 @@ mod tests {
         );
         let ct = Aes256::new(&uid_key(uid)).encrypt_ecb_zero_padded(payload_json.as_bytes());
 
-        // 构造超过 2 MiB 的模拟 JPEG，验证 read_photo_tail_bytes 走 SeekFrom::End 尾部读取路径
         let mut large_jpg = vec![0xAAu8; (TAIL_READ_BYTES as usize) + 64 * 1024];
         large_jpg[0] = 0xFF;
         large_jpg[1] = 0xD8;

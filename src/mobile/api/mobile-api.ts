@@ -1,4 +1,4 @@
-import type { PhotoDecryptionResult } from '@/types/app-bindings'
+import type { NikkiMetadataSnapshot, PhotoDecryptionResult } from '@/types/app-bindings'
 
 export interface MobileUid {
   uid: string
@@ -108,6 +108,10 @@ async function apiGetJson<T>(path: string, token: string): Promise<T> {
 
 export function fetchMobileInfo(token: string): Promise<MobileInfo> {
   return apiGetJson<MobileInfo>('/api/info', token)
+}
+
+export function fetchMobileMetadata(token: string): Promise<NikkiMetadataSnapshot> {
+  return apiGetJson<NikkiMetadataSnapshot>('/api/metadata', token)
 }
 
 export function fetchMobileWorkspace(token: string, uid?: string | null): Promise<MobileWorkspace> {
